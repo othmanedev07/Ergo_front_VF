@@ -51,6 +51,18 @@ export const DashboardMenu: DashboardMenuProps[] = [
   },
   {
     id: uuid(),
+    title: "Ventes mensuelles",
+    icon: "bar-chart",
+    link: "/pages/ventes-mensuelles",
+  },
+  {
+    id: uuid(),
+    title: "Stocks",
+    icon: "archive",
+    link: "/pages/stocks",
+  },
+  {
+    id: uuid(),
     title: "Réception",
     icon: "inbox",
     link: "/pages/reception-commandes",
