@@ -32,7 +32,7 @@ export interface PurchaseOrder {
 export interface PurchaseOrderDetailCreateRequest {
   produit_id: number;
   quantite_commandee: number;
-  lot_size: number;
+  lot_size?: number | null;
 }
 
 export interface PurchaseOrderCreateRequest {

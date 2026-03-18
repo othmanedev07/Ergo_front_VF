@@ -7,6 +7,7 @@ export interface PurchaseOrderDelivry {
   purchase_order_id: number;
   produit_id: number;
   date_reception: string;
+  expiry_date?: string | null;
   reception_quantite: number;
   unite?: string | null;
   montant?: string | null;
@@ -23,6 +24,7 @@ export interface PurchaseOrderDelivryCreateRequest {
   purchase_order_id: number;
   produit_id: number;
   date_reception: string;
+  expiry_date?: string | null;
   reception_quantite: number;
   unite?: string | null;
   montant?: string | null;

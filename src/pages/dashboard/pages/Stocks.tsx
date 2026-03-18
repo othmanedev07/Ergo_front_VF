@@ -195,6 +195,16 @@ const Stocks = () => {
     return p?.nom_produit || `#${s.produit_id}`;
   };
 
+  const getProduitNomFromHistory = (h: HistoriqueStock): string => {
+    const produitObj = h.produit;
+    if (produitObj && typeof produitObj === "object") {
+      const maybeNom = (produitObj as { nom_produit?: unknown }).nom_produit;
+      if (typeof maybeNom === "string" && maybeNom.trim()) return maybeNom;
+    }
+    const p = produits.find((x) => x.id === h.produit_id);
+    return p?.nom_produit || `#${h.produit_id}`;
+  };
+
   const openCreate = () => {
     setEditing(null);
     setSaveError(null);
@@ -390,8 +400,8 @@ const Stocks = () => {
                     disabled={isLoading}
                   >
                     <option value="">Tous</option>
-                    <option value="entrée">Entrée</option>
-                    <option value="sortie">Sortie</option>
+                    <option value="entry">Entrée</option>
+                    <option value="exit">Sortie</option>
                   </Form.Select>
                 </Form.Group>
               </Col>
@@ -487,6 +497,7 @@ const Stocks = () => {
                     <thead className="table-light">
                       <tr>
                         <th>Date</th>
+                        <th>Produit</th>
                         <th>Type</th>
                         <th>Qté</th>
                         <th>Avant</th>
@@ -496,19 +507,20 @@ const Stocks = () => {
                     <tbody>
                       {history.length === 0 ? (
                         <tr>
-                          <td colSpan={5} className="text-muted">
+                          <td colSpan={6} className="text-muted">
                             Aucun historique
                           </td>
                         </tr>
                       ) : (
                         history.map((h) => {
-                          const isSortie = h.type === "sortie";
+                          const isSortie = h.type === "exit";
                           return (
                             <tr key={h.id}>
                               <td className="text-muted">
                                 {h.created_at || ""}
                               </td>
-                              <td>{h.type}</td>
+                              <td>{getProduitNomFromHistory(h)}</td>
+                              <td>{isSortie ? "Sortie" : "Entrée"}</td>
                               <td className={isSortie ? "text-danger" : "text-success"}>
                                 {isSortie ? "-" : "+"}
                                 {h.quantite}
@@ -644,3 +656,5 @@ const Stocks = () => {
 };
 
 export default Stocks;
+
+

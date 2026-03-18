@@ -1,8 +1,9 @@
 import api from "services/api";
 import axios from "axios";
 import type { Mois } from "services/ventes";
+import type { Produit } from "services/produits";
 
-export type HistoriqueStockType = "entrée" | "sortie";
+export type HistoriqueStockType = "entry" | "exit";
 
 export interface HistoriqueStock {
   id: number;
@@ -13,6 +14,7 @@ export interface HistoriqueStock {
   quantite: number;
   stock_avant: number;
   stock_apres: number;
+  produit?: Produit;
   created_at?: string | null;
   updated_at?: string | null;
 }
@@ -79,3 +81,4 @@ export const historiqueStockService = {
     throw lastErr;
   },
 };
+

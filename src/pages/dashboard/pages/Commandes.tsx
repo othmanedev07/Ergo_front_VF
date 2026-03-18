@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   Alert,
+  Badge,
   Button,
   Card,
   Col,
@@ -13,12 +14,22 @@ import {
 import axios from "axios";
 import { useNavigate } from "react-router-dom";
 import { PageHeading } from "widgets";
+import Select from "react-select";
 import {
   purchaseOrdersService,
   type PurchaseOrder,
   type PurchaseOrderCreateRequest,
 } from "services/purchaseOrders";
 import { fournisseursService, type Fournisseur } from "services/fournisseurs";
+import {
+  purchaseOrderDelivriesService,
+  type PurchaseOrderDelivry,
+} from "services/purchaseOrderDelivries";
+import { produitsService, type Produit } from "services/produits";
+import {
+  historiqueStockService,
+  type HistoriqueStock,
+} from "services/historiqueStock";
 
 type DetailForm = {
   produit_id: string;
@@ -30,29 +41,81 @@ type FormState = {
   fournisseur_id: string;
   date_commande: string;
   date_livraison: string;
-  date_creation: string;
   status: string;
-  date_livraison_reel: string;
-  total_order_amount: string;
   details: DetailForm[];
 };
 
 const defaultForm: FormState = {
   fournisseur_id: "",
-  date_commande: "",
+  date_commande: todayDate(),
   date_livraison: "",
-  date_creation: "",
-  status: "",
-  date_livraison_reel: "",
-  total_order_amount: "",
+  status: "pending",
   details: [{ produit_id: "", quantite_commandee: "", lot_size: "" }],
+};
+
+type ReceptionFormState = {
+  produit_id: string;
+  date_reception: string;
+  expiry_date: string;
+  reception_quantite: string;
+  unite: string;
+  montant: string;
+  numero_livraison: string;
+  lot: string;
+};
+
+const defaultReceptionForm: ReceptionFormState = {
+  produit_id: "",
+  date_reception: todayDate(),
+  expiry_date: "",
+  reception_quantite: "",
+  unite: "",
+  montant: "",
+  numero_livraison: "",
+  lot: "",
 };
 
 const PAGE_SIZE = 10;
 
+const STATUS_OPTIONS = [
+  { value: "pending", label: "En attente", color: "secondary" },
+  { value: "processing", label: "En cours", color: "primary" },
+  { value: "onreceving", label: "En réception", color: "warning" },
+  { value: "delivered", label: "Livrée", color: "success" },
+  { value: "cancelled", label: "Annulée", color: "danger" },
+];
+
+const STATUS_LABELS = STATUS_OPTIONS.reduce<Record<string, string>>(
+  (acc, item) => {
+    acc[item.value] = item.label;
+    return acc;
+  },
+  {}
+);
+
+const STATUS_COLORS = STATUS_OPTIONS.reduce<Record<string, string>>(
+  (acc, item) => {
+    acc[item.value] = item.color;
+    return acc;
+  },
+  {}
+);
+
 const toDateOnly = (value: string | null | undefined) => {
   if (!value) return "";
   return /^\d{4}-\d{2}-\d{2}/.test(value) ? value.slice(0, 10) : value;
+};
+
+function todayDate() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+const parseProduitIdFromInput = (value: string) => {
+  const trimmed = value.trim();
+  if (!trimmed) return "";
+  if (/^\d+$/.test(trimmed)) return trimmed;
+  const match = trimmed.match(/(\d+)(?!.*\d)/);
+  return match ? match[1] : "";
 };
 
 const Commandes = () => {
@@ -63,16 +126,97 @@ const Commandes = () => {
 
   const [fournisseurs, setFournisseurs] = useState<Fournisseur[]>([]);
   const [isRefLoading, setIsRefLoading] = useState(false);
+  const [produits, setProduits] = useState<Produit[]>([]);
+  const [isProduitsLoading, setIsProduitsLoading] = useState(false);
+  const [stockByProduitId, setStockByProduitId] = useState<
+    Record<number, number>
+  >({});
 
   const [query, setQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
   const [page, setPage] = useState(1);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editing, setEditing] = useState<PurchaseOrder | null>(null);
   const [form, setForm] = useState<FormState>(defaultForm);
-  const [isSingleProduct, setIsSingleProduct] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+
+  const [isReceptionOpen, setIsReceptionOpen] = useState(false);
+  const [receptionOrder, setReceptionOrder] = useState<PurchaseOrder | null>(
+    null
+  );
+  const [receptions, setReceptions] = useState<PurchaseOrderDelivry[]>([]);
+  const [isReceptionLoading, setIsReceptionLoading] = useState(false);
+  const [receptionError, setReceptionError] = useState<string | null>(null);
+  const [receptionForm, setReceptionForm] =
+    useState<ReceptionFormState>(defaultReceptionForm);
+  const [isReceptionSaving, setIsReceptionSaving] = useState(false);
+  const [receptionSaveError, setReceptionSaveError] = useState<string | null>(
+    null
+  );
+  const [receptionFieldErrors, setReceptionFieldErrors] = useState<{
+    expiry_date?: string;
+  }>({});
+
+  const [isDetailsOpen, setIsDetailsOpen] = useState(false);
+  const [detailsOrder, setDetailsOrder] = useState<PurchaseOrder | null>(null);
+  const [detailsItems, setDetailsItems] = useState<PurchaseOrder["details"]>([]);
+  const [isDetailsLoading, setIsDetailsLoading] = useState(false);
+  const [detailsError, setDetailsError] = useState<string | null>(null);
+
+  const produitOptions = useMemo(
+    () =>
+      produits.map((p) => {
+        const stock = stockByProduitId[p.id];
+        const stockLabel =
+          typeof stock === "number" ? ` — Stock: ${stock}` : "";
+        return {
+          value: String(p.id),
+          label: `${p.nom_produit} (#${p.id})${stockLabel}`,
+        };
+      }),
+    [produits, stockByProduitId]
+  );
+
+  const fournisseurOptions = useMemo(
+    () =>
+      fournisseurs.map((f) => ({
+        value: String(f.id),
+        label: f.nom_fournisseur,
+      })),
+    [fournisseurs]
+  );
+
+  const selectMenuPortalTarget =
+    typeof document !== "undefined" ? document.body : undefined;
+  const selectStyles = {
+    menuPortal: (base: Record<string, unknown>) => ({
+      ...base,
+      zIndex: 9999,
+    }),
+    menu: (base: Record<string, unknown>) => ({
+      ...base,
+      zIndex: 9999,
+    }),
+  };
+
+  const getStatusLabel = (status?: string | null) => {
+    if (!status) return "—";
+    return STATUS_LABELS[status] ?? status;
+  };
+
+  const getStatusVariant = (status?: string | null) => {
+    if (!status) return "secondary";
+    return STATUS_COLORS[status] ?? "secondary";
+  };
+
+  const getProduitLabel = (produitId?: number | string | null) => {
+    if (!produitId) return "—";
+    const id = Number(produitId);
+    const found = produits.find((p) => p.id === id);
+    return found ? `${found.nom_produit} (#${found.id})` : `#${id}`;
+  };
 
   const getApiErrorMessage = (err: unknown, fallback: string) => {
     if (axios.isAxiosError(err)) {
@@ -170,9 +314,47 @@ const Commandes = () => {
 
   const refreshRefs = async () => {
     setIsRefLoading(true);
+    setIsProduitsLoading(true);
     try {
-      const [fs] = await Promise.all([fournisseursService.list()]);
+      const [fs, ps] = await Promise.all([
+        fournisseursService.list(),
+        produitsService.list(),
+      ]);
       setFournisseurs(fs);
+      setProduits(ps);
+
+      try {
+        const historyList = await historiqueStockService.list();
+        const latest = new Map<
+          number,
+          { ts: number; id: number; stock_apres: number }
+        >();
+
+        historyList.forEach((h: HistoriqueStock) => {
+          const rawTs = h.created_at ? Date.parse(h.created_at) : 0;
+          const ts = Number.isFinite(rawTs) ? rawTs : 0;
+          const existing = latest.get(h.produit_id);
+          if (
+            !existing ||
+            ts > existing.ts ||
+            (ts === existing.ts && h.id > existing.id)
+          ) {
+            latest.set(h.produit_id, {
+              ts,
+              id: h.id,
+              stock_apres: h.stock_apres,
+            });
+          }
+        });
+
+        const stockMap: Record<number, number> = {};
+        latest.forEach((value, key) => {
+          stockMap[key] = value.stock_apres;
+        });
+        setStockByProduitId(stockMap);
+      } catch (err) {
+        setStockByProduitId({});
+      }
     } catch (err) {
       if (axios.isAxiosError(err)) {
         setError(err.message || "Erreur de chargement");
@@ -183,6 +365,7 @@ const Commandes = () => {
       }
     } finally {
       setIsRefLoading(false);
+      setIsProduitsLoading(false);
     }
   };
 
@@ -192,13 +375,16 @@ const Commandes = () => {
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return items;
-    return items.filter((po) => po.numero.toLowerCase().includes(q));
-  }, [items, query]);
+    return items.filter((po) => {
+      const matchesQuery = !q || po.numero.toLowerCase().includes(q);
+      const matchesStatus = !statusFilter || po.status === statusFilter;
+      return matchesQuery && matchesStatus;
+    });
+  }, [items, query, statusFilter]);
 
   useEffect(() => {
     setPage(1);
-  }, [query]);
+  }, [query, statusFilter]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const currentPage = Math.min(page, totalPages);
@@ -209,13 +395,16 @@ const Commandes = () => {
 
   const openCreate = () => {
     setEditing(null);
-    setForm(defaultForm);
-    setIsSingleProduct(true);
+    setForm({ ...defaultForm, date_commande: todayDate() });
     setSaveError(null);
     setIsModalOpen(true);
   };
 
   const openEdit = (po: PurchaseOrder) => {
+    if (po.status !== "pending") {
+      setError("Seules les commandes en attente peuvent être modifiées.");
+      return;
+    }
     setEditing(po);
     const details =
       po.details && po.details.length > 0
@@ -225,15 +414,11 @@ const Commandes = () => {
             lot_size: String(d.lot_size ?? ""),
           }))
         : [{ produit_id: "", quantite_commandee: "", lot_size: "" }];
-    setIsSingleProduct(details.length <= 1);
     setForm({
       fournisseur_id: String(po.fournisseur_id ?? ""),
       date_commande: toDateOnly(po.date_commande),
       date_livraison: toDateOnly(po.date_livraison),
-      date_creation: toDateOnly(po.date_creation),
       status: po.status ?? "",
-      date_livraison_reel: toDateOnly(po.date_livraison_reel),
-      total_order_amount: po.total_order_amount ?? "",
       details,
     });
     setSaveError(null);
@@ -246,7 +431,6 @@ const Commandes = () => {
   };
 
   const addDetailRow = () => {
-    if (isSingleProduct) return;
     setForm((s) => ({
       ...s,
       details: [...s.details, { produit_id: "", quantite_commandee: "", lot_size: "" }],
@@ -254,7 +438,6 @@ const Commandes = () => {
   };
 
   const removeDetailRow = (idx: number) => {
-    if (isSingleProduct) return;
     setForm((s) => ({
       ...s,
       details: s.details.length <= 1 ? s.details : s.details.filter((_, i) => i !== idx),
@@ -265,6 +448,10 @@ const Commandes = () => {
     setIsSaving(true);
     setSaveError(null);
     try {
+      if (editing && editing.status !== "pending") {
+        setSaveError("Seules les commandes en attente peuvent être modifiées.");
+        return;
+      }
       const fournisseurId = Number(form.fournisseur_id);
       if (!Number.isFinite(fournisseurId) || fournisseurId <= 0) {
         setSaveError("Le fournisseur est obligatoire");
@@ -288,9 +475,10 @@ const Commandes = () => {
           row.lot_size.trim();
         if (!hasAny) continue;
 
-        const produitId = Number(row.produit_id);
+        const produitId = Number(parseProduitIdFromInput(row.produit_id));
         const quantiteCommandee = Number(row.quantite_commandee);
-        const lotSize = Number(row.lot_size);
+        const lotSizeRaw = row.lot_size.trim();
+        const lotSize = lotSizeRaw ? Number(lotSizeRaw) : null;
 
         if (!Number.isFinite(produitId) || produitId <= 0) {
           setSaveError(`Ligne ${i + 1} : produit invalide`);
@@ -300,7 +488,7 @@ const Commandes = () => {
           setSaveError(`Ligne ${i + 1} : quantité commandée invalide`);
           return;
         }
-        if (!Number.isFinite(lotSize) || lotSize <= 0) {
+        if (lotSizeRaw && (!Number.isFinite(lotSize) || lotSize <= 0)) {
           setSaveError(`Ligne ${i + 1} : taille de lot invalide`);
           return;
         }
@@ -321,10 +509,7 @@ const Commandes = () => {
         fournisseur_id: fournisseurId,
         date_commande: form.date_commande,
         date_livraison: form.date_livraison,
-        date_creation: form.date_creation ? form.date_creation : null,
-        status: form.status ? form.status : null,
-        date_livraison_reel: form.date_livraison_reel ? form.date_livraison_reel : null,
-        total_order_amount: form.total_order_amount ? form.total_order_amount : null,
+        status: editing ? (form.status ? form.status : null) : "pending",
         details,
       };
 
@@ -343,34 +528,57 @@ const Commandes = () => {
     }
   };
 
-  const handleArchive = async (po: PurchaseOrder) => {
-    const ok = window.confirm(`Archiver la commande "${po.numero}" ?`);
-    if (!ok) return;
-    try {
-      const full = await purchaseOrdersService.get(po.id);
-      const details =
-        full.details && full.details.length > 0
-          ? full.details
-          : await purchaseOrdersService.listDetails(po.id);
+  const updateOrderStatus = async (
+    po: PurchaseOrder,
+    nextStatus: string
+  ) => {
+    const full = await purchaseOrdersService.get(po.id);
+    const details =
+      full.details && full.details.length > 0
+        ? full.details
+        : await purchaseOrdersService.listDetails(po.id);
 
-      if (!details || details.length === 0) {
-        setError("Impossible d'archiver: détails manquants");
-        return;
-      }
+    if (!details || details.length === 0) {
+      throw new Error("Détails manquants");
+    }
 
       await purchaseOrdersService.update(po.id, {
         fournisseur_id: full.fournisseur_id,
         date_commande: toDateOnly(full.date_commande),
         date_livraison: toDateOnly(full.date_livraison),
         date_creation: toDateOnly(full.date_creation) || null,
-        status: "archive",
-        date_livraison_reel: toDateOnly(full.date_livraison_reel) || null,
+        status: nextStatus,
+        total_order_amount: full.total_order_amount ?? null,
         details: details.map((d) => ({
           produit_id: d.produit_id,
           quantite_commandee: d.quantite_commandee,
-          lot_size: d.lot_size,
-        })),
-      });
+        lot_size: d.lot_size,
+      })),
+    });
+  };
+
+  const handleStatusUpdate = async (po: PurchaseOrder, nextStatus: string) => {
+    try {
+      await updateOrderStatus(po, nextStatus);
+      await refresh();
+    } catch (err) {
+      if (err instanceof Error) {
+        setError(err.message);
+      } else {
+        setError("Erreur de mise à jour du statut");
+      }
+    }
+  };
+
+  const handleCancel = async (po: PurchaseOrder) => {
+    if (po.status !== "pending" && po.status !== "processing") {
+      setError("Seules les commandes en attente ou en cours peuvent être annulées.");
+      return;
+    }
+    const ok = window.confirm(`Annuler la commande "${po.numero}" ?`);
+    if (!ok) return;
+    try {
+      await updateOrderStatus(po, "cancelled");
       await refresh();
     } catch (err) {
       if (axios.isAxiosError(err)) {
@@ -382,12 +590,220 @@ const Commandes = () => {
           typeof (data as { message?: unknown }).message === "string"
             ? (data as { message: string }).message
             : null;
-        setError(apiMessage || err.message || "Erreur archivage");
+        setError(apiMessage || err.message || "Erreur annulation");
       } else if (err instanceof Error) {
         setError(err.message);
       } else {
-        setError("Erreur archivage");
+        setError("Erreur annulation");
       }
+    }
+  };
+
+  const openDetails = async (po: PurchaseOrder) => {
+    setIsDetailsOpen(true);
+    setIsDetailsLoading(true);
+    setDetailsError(null);
+    setDetailsOrder(null);
+    setDetailsItems([]);
+    try {
+      const full = await purchaseOrdersService.get(po.id);
+      const details =
+        full.details && full.details.length > 0
+          ? full.details
+          : await purchaseOrdersService.listDetails(po.id);
+      setDetailsOrder(full);
+      setDetailsItems(details ?? []);
+    } catch (err) {
+      setDetailsError(getApiErrorMessage(err, "Erreur de chargement"));
+    } finally {
+      setIsDetailsLoading(false);
+    }
+  };
+
+  const closeDetails = () => {
+    setIsDetailsOpen(false);
+  };
+
+  const receivedByProduit = useMemo(() => {
+    const map = new Map<number, number>();
+    receptions.forEach((r) => {
+      const current = map.get(r.produit_id) ?? 0;
+      map.set(r.produit_id, current + (r.reception_quantite || 0));
+    });
+    return map;
+  }, [receptions]);
+
+  const allRemainingZero = useMemo(() => {
+    if (!receptionOrder?.details || receptionOrder.details.length === 0) return false;
+    return receptionOrder.details.every((d) => {
+      const received = receivedByProduit.get(d.produit_id) ?? 0;
+      return d.quantite_commandee - received <= 0;
+    });
+  }, [receptionOrder, receivedByProduit]);
+
+  const getRemainingForProduit = (produitId: number) => {
+    const ordered =
+      receptionOrder?.details?.find((d) => d.produit_id === produitId)
+        ?.quantite_commandee ?? 0;
+    const received = receivedByProduit.get(produitId) ?? 0;
+    return Math.max(0, ordered - received);
+  };
+
+  const openReception = async (po: PurchaseOrder) => {
+    setReceptionOrder(null);
+    setReceptions([]);
+    setReceptionError(null);
+    setReceptionSaveError(null);
+    setReceptionFieldErrors({});
+    setReceptionForm({ ...defaultReceptionForm, date_reception: todayDate() });
+    setIsReceptionOpen(true);
+    setIsReceptionLoading(true);
+
+    try {
+      const full = await purchaseOrdersService.get(po.id);
+      const details =
+        full.details && full.details.length > 0
+          ? full.details
+          : await purchaseOrdersService.listDetails(po.id);
+      const enriched: PurchaseOrder = {
+        ...full,
+        details: details ?? [],
+      };
+      setReceptionOrder(enriched);
+
+      const list = await purchaseOrderDelivriesService.list({
+        purchase_order_id: po.id,
+        per_page: 500,
+      });
+      setReceptions(list.data);
+
+      if (full.status === "processing" && list.data.length > 0) {
+        await handleStatusUpdate(full, "onreceving");
+        setReceptionOrder((current) =>
+          current ? { ...current, status: "onreceving" } : current
+        );
+      }
+    } catch (err) {
+      setReceptionError(getApiErrorMessage(err, "Erreur de chargement"));
+    } finally {
+      setIsReceptionLoading(false);
+    }
+  };
+
+  const closeReception = () => {
+    if (isReceptionSaving) return;
+    setIsReceptionOpen(false);
+    setReceptionFieldErrors({});
+  };
+
+  const handleReceptionSave = async () => {
+    if (!receptionOrder) return;
+    setIsReceptionSaving(true);
+    setReceptionSaveError(null);
+    setReceptionFieldErrors({});
+    try {
+      const fieldErrors: { expiry_date?: string } = {};
+      const produitId = Number(receptionForm.produit_id);
+      const receptionQuantite = Number(receptionForm.reception_quantite);
+
+      if (!Number.isFinite(produitId) || produitId <= 0) {
+        setReceptionSaveError("Le produit est obligatoire");
+        return;
+      }
+      if (!receptionForm.date_reception) {
+        setReceptionSaveError("La date de réception est obligatoire");
+        return;
+      }
+      if (!receptionForm.expiry_date) {
+        fieldErrors.expiry_date = "La date d'expiration est obligatoire";
+      }
+      if (Object.keys(fieldErrors).length > 0) {
+        setReceptionFieldErrors(fieldErrors);
+        setReceptionSaveError("Veuillez corriger les champs en erreur.");
+        return;
+      }
+      if (!Number.isFinite(receptionQuantite) || receptionQuantite <= 0) {
+        setReceptionSaveError("La quantité réceptionnée est obligatoire");
+        return;
+      }
+      if (!receptionForm.lot.trim()) {
+        setReceptionSaveError("Le lot est obligatoire");
+        return;
+      }
+
+      const remaining = getRemainingForProduit(produitId);
+      if (remaining <= 0) {
+        setReceptionSaveError("Quantité déjà entièrement réceptionnée");
+        return;
+      }
+      if (receptionQuantite > remaining) {
+        setReceptionSaveError(
+          `La quantité réceptionnée dépasse le restant (${remaining}).`
+        );
+        return;
+      }
+
+      await purchaseOrderDelivriesService.create({
+        purchase_order_id: receptionOrder.id,
+        produit_id: produitId,
+        date_reception: receptionForm.date_reception,
+        expiry_date: receptionForm.expiry_date,
+        reception_quantite: receptionQuantite,
+        unite: receptionForm.unite.trim() || null,
+        montant: receptionForm.montant.trim() || null,
+        numero_livraison: receptionForm.numero_livraison.trim() || null,
+        lot: receptionForm.lot.trim(),
+      });
+
+      const list = await purchaseOrderDelivriesService.list({
+        purchase_order_id: receptionOrder.id,
+        per_page: 500,
+      });
+      setReceptions(list.data);
+      setReceptionForm({ ...defaultReceptionForm, date_reception: todayDate() });
+
+      const receivedTotals = new Map<number, number>();
+      list.data.forEach((r) => {
+        receivedTotals.set(
+          r.produit_id,
+          (receivedTotals.get(r.produit_id) ?? 0) + (r.reception_quantite || 0)
+        );
+      });
+      const allRemainingZero =
+        (receptionOrder.details ?? []).length > 0 &&
+        (receptionOrder.details ?? []).every((d) => {
+          const received = receivedTotals.get(d.produit_id) ?? 0;
+          return d.quantite_commandee - received <= 0;
+        });
+
+      if (allRemainingZero) {
+        await handleStatusUpdate(receptionOrder, "delivered");
+      } else if (receptionOrder.status === "processing") {
+        await handleStatusUpdate(receptionOrder, "onreceving");
+      }
+    } catch (err) {
+      setReceptionSaveError(getApiErrorMessage(err, "Erreur lors de l'enregistrement"));
+    } finally {
+      setIsReceptionSaving(false);
+    }
+  };
+
+  const handleReturnToPending = async (po: PurchaseOrder) => {
+    if (po.status !== "processing") return;
+    try {
+      const list = await purchaseOrderDelivriesService.list({
+        purchase_order_id: po.id,
+        per_page: 1,
+      });
+      if (list.data.length > 0) {
+        setError(
+          "Impossible de revenir en attente : des réceptions existent déjà."
+        );
+        return;
+      }
+      await handleStatusUpdate(po, "pending");
+    } catch (err) {
+      setError(getApiErrorMessage(err, "Erreur de mise à jour du statut"));
     }
   };
 
@@ -399,12 +815,25 @@ const Commandes = () => {
         <Card className="mb-4">
           <Card.Body>
             <Row className="g-2 align-items-center">
-              <Col md={6}>
+              <Col md={5}>
                 <Form.Control
                   placeholder="Rechercher par numéro..."
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                 />
+              </Col>
+              <Col md={3}>
+                <Form.Select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                >
+                  <option value="">Tous les statuts</option>
+                  {STATUS_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </Form.Select>
               </Col>
               <Col md="auto" className="ms-md-auto">
                 <div className="d-flex gap-2">
@@ -441,7 +870,7 @@ const Commandes = () => {
                     <tr>
                       <th style={{ width: 80 }}>ID</th>
                       <th>Numéro</th>
-                      <th>Status</th>
+                      <th>Statut</th>
                       <th>Fournisseur</th>
                       <th>Date commande</th>
                       <th>Date livraison</th>
@@ -460,7 +889,11 @@ const Commandes = () => {
                         <tr key={po.id}>
                           <td>{po.id}</td>
                           <td>{po.numero}</td>
-                          <td className="text-muted">{po.status}</td>
+                          <td>
+                            <Badge bg={getStatusVariant(po.status)}>
+                              {getStatusLabel(po.status)}
+                            </Badge>
+                          </td>
                           <td className="text-muted">
                             {po.fournisseur?.nom_fournisseur || po.fournisseur_id}
                           </td>
@@ -472,31 +905,70 @@ const Commandes = () => {
                           </td>
                           <td>
                             <div className="d-flex gap-2">
-                              <Button
-                                size="sm"
-                                variant="outline-primary"
-                                onClick={() => openEdit(po)}
-                              >
-                                Modifier
-                              </Button>
+                              {po.status === "pending" && (
+                                <Button
+                                  size="sm"
+                                  variant="success"
+                                  onClick={() =>
+                                    handleStatusUpdate(po, "processing")
+                                  }
+                                >
+                                  Survalider
+                                </Button>
+                              )}
+                              {(po.status === "processing" ||
+                                po.status === "onreceving") && (
+                                <Button
+                                  size="sm"
+                                  variant="outline-warning"
+                                  onClick={() => openReception(po)}
+                                >
+                                  Réception
+                                </Button>
+                              )}
+                              {po.status === "pending" && (
+                                <Button
+                                  size="sm"
+                                  variant="outline-primary"
+                                  onClick={() => openEdit(po)}
+                                  title="Modifier"
+                                  aria-label="Modifier"
+                                >
+                                  <i className="fe fe-edit-2" />
+                                </Button>
+                              )}
+                              {po.status === "processing" && (
+                                <Button
+                                  size="sm"
+                                  variant="outline-secondary"
+                                  onClick={() => handleReturnToPending(po)}
+                                  title="Revenir en attente"
+                                  aria-label="Revenir en attente"
+                                >
+                                  <i className="fe fe-rotate-ccw" />
+                                </Button>
+                              )}
                               <Button
                                 size="sm"
                                 variant="outline-secondary"
-                                onClick={() =>
-                                  navigate(
-                                    `/pages/detail-commandes?purchase_order_id=${po.id}`
-                                  )
-                                }
+                                onClick={() => openDetails(po)}
+                                title="Voir détails"
+                                aria-label="Voir détails"
                               >
-                                Voir détails
+                                <i className="fe fe-eye" />
                               </Button>
-                              <Button
-                                size="sm"
-                                variant="outline-danger"
-                                onClick={() => handleArchive(po)}
-                              >
-                                Supprimer
-                              </Button>
+                              {(po.status === "pending" ||
+                                po.status === "processing") && (
+                                <Button
+                                  size="sm"
+                                  variant="outline-danger"
+                                  onClick={() => handleCancel(po)}
+                                  title="Annuler"
+                                  aria-label="Annuler"
+                                >
+                                  <i className="fe fe-x" />
+                                </Button>
+                              )}
                             </div>
                           </td>
                         </tr>
@@ -547,21 +1019,29 @@ const Commandes = () => {
             <Col md={4}>
               <Form.Group controlId="fournisseur_id">
                 <Form.Label>Fournisseur</Form.Label>
-                <Form.Select
-                  value={form.fournisseur_id}
-                  onChange={(e) =>
-                    setForm((s) => ({ ...s, fournisseur_id: e.target.value }))
+                <Select
+                  classNamePrefix="react-select"
+                  isSearchable
+                  isClearable
+                  isDisabled={isSaving || isRefLoading}
+                  placeholder="Rechercher un fournisseur..."
+                  options={fournisseurOptions}
+                  menuPortalTarget={selectMenuPortalTarget}
+                  styles={selectStyles}
+                  value={
+                    form.fournisseur_id
+                      ? fournisseurOptions.find(
+                          (opt) => opt.value === form.fournisseur_id
+                        ) ?? null
+                      : null
                   }
-                  disabled={isSaving || isRefLoading}
-                  required
-                >
-                  <option value="">-- Choisir fournisseur --</option>
-                  {fournisseurs.map((f) => (
-                    <option key={f.id} value={String(f.id)}>
-                      {f.nom_fournisseur}
-                    </option>
-                  ))}
-                </Form.Select>
+                  onChange={(option) =>
+                    setForm((s) => ({
+                      ...s,
+                      fournisseur_id: option?.value ?? "",
+                    }))
+                  }
+                />
               </Form.Group>
             </Col>
             <Col md={4}>
@@ -593,60 +1073,28 @@ const Commandes = () => {
               </Form.Group>
             </Col>
             <Col md={4}>
-              <Form.Group controlId="date_creation">
-                <Form.Label>Date création</Form.Label>
-                <Form.Control
-                  type="date"
-                  value={form.date_creation}
-                  onChange={(e) =>
-                    setForm((s) => ({ ...s, date_creation: e.target.value }))
-                  }
-                  disabled={isSaving}
-                />
-              </Form.Group>
-            </Col>
-            <Col md={4}>
               <Form.Group controlId="status">
-                <Form.Label>Status</Form.Label>
-                <Form.Control
+                <Form.Label>Statut</Form.Label>
+                <Form.Select
                   value={form.status}
                   onChange={(e) =>
                     setForm((s) => ({ ...s, status: e.target.value }))
                   }
-                  disabled={isSaving}
-                />
-              </Form.Group>
-            </Col>
-            <Col md={4}>
-              <Form.Group controlId="date_livraison_reel">
-                <Form.Label>Date livraison réel</Form.Label>
-                <Form.Control
-                  type="date"
-                  value={form.date_livraison_reel}
-                  onChange={(e) =>
-                    setForm((s) => ({
-                      ...s,
-                      date_livraison_reel: e.target.value,
-                    }))
-                  }
-                  disabled={isSaving}
-                />
-              </Form.Group>
-            </Col>
-            <Col md={4}>
-              <Form.Group controlId="total_order_amount">
-                <Form.Label>Montant total</Form.Label>
-                <Form.Control
-                  value={form.total_order_amount}
-                  onChange={(e) =>
-                    setForm((s) => ({
-                      ...s,
-                      total_order_amount: e.target.value,
-                    }))
-                  }
-                  disabled={isSaving}
-                  placeholder="Ex: 1250.00"
-                />
+                  disabled={isSaving || !editing}
+                >
+                  {!editing ? (
+                    <option value="pending">En attente</option>
+                  ) : (
+                    <>
+                      <option value="">-- Choisir statut --</option>
+                      {STATUS_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </>
+                  )}
+                </Form.Select>
               </Form.Group>
             </Col>
           </Row>
@@ -655,123 +1103,20 @@ const Commandes = () => {
 
           <div className="d-flex justify-content-between align-items-center mb-3">
             <div className="fw-semibold">Détails</div>
-            <div className="d-flex align-items-center gap-3">
-              <Form.Check
-                type="switch"
-                id="single-product-switch"
-                label="Produit unique"
-                checked={isSingleProduct}
-                onChange={(e) => {
-                  const next = e.currentTarget.checked;
-                  setIsSingleProduct(next);
-                  if (next) {
-                    setForm((s) => ({
-                      ...s,
-                      details:
-                        s.details.length > 0
-                          ? [s.details[0]]
-                          : [{ produit_id: "", quantite_commandee: "", lot_size: "" }],
-                    }));
-                  }
-                }}
-                disabled={isSaving}
-              />
-              {!isSingleProduct && (
-                <Button
-                  size="sm"
-                  variant="outline-primary"
-                  onClick={addDetailRow}
-                  disabled={isSaving}
-                >
-                  Ajouter ligne
-                </Button>
-              )}
-            </div>
+            <Button
+              size="sm"
+              variant="outline-primary"
+              onClick={addDetailRow}
+              disabled={isSaving}
+            >
+              Ajouter ligne
+            </Button>
           </div>
 
-          {isSingleProduct ? (
-            <Row className="g-3">
-              <Col md={4}>
-                <Form.Group controlId="detail_produit_id">
-                  <Form.Label>Produit ID</Form.Label>
-                  <Form.Control
-                    type="number"
-                    value={form.details[0]?.produit_id ?? ""}
-                    onChange={(e) =>
-                      setForm((s) => ({
-                        ...s,
-                        details: [
-                          {
-                            ...(s.details[0] ?? {
-                              produit_id: "",
-                              quantite_commandee: "",
-                              lot_size: "",
-                            }),
-                            produit_id: e.target.value,
-                          },
-                        ],
-                      }))
-                    }
-                    disabled={isSaving}
-                  />
-                </Form.Group>
-              </Col>
-              <Col md={4}>
-                <Form.Group controlId="detail_quantite_commandee">
-                  <Form.Label>Quantité commandée</Form.Label>
-                  <Form.Control
-                    type="number"
-                    value={form.details[0]?.quantite_commandee ?? ""}
-                    onChange={(e) =>
-                      setForm((s) => ({
-                        ...s,
-                        details: [
-                          {
-                            ...(s.details[0] ?? {
-                              produit_id: "",
-                              quantite_commandee: "",
-                              lot_size: "",
-                            }),
-                            quantite_commandee: e.target.value,
-                          },
-                        ],
-                      }))
-                    }
-                    disabled={isSaving}
-                  />
-                </Form.Group>
-              </Col>
-              <Col md={4}>
-                <Form.Group controlId="detail_lot_size">
-                  <Form.Label>Taille de lot</Form.Label>
-                  <Form.Control
-                    type="number"
-                    value={form.details[0]?.lot_size ?? ""}
-                    onChange={(e) =>
-                      setForm((s) => ({
-                        ...s,
-                        details: [
-                          {
-                            ...(s.details[0] ?? {
-                              produit_id: "",
-                              quantite_commandee: "",
-                              lot_size: "",
-                            }),
-                            lot_size: e.target.value,
-                          },
-                        ],
-                      }))
-                    }
-                    disabled={isSaving}
-                  />
-                </Form.Group>
-              </Col>
-            </Row>
-          ) : (
-            <Table responsive size="sm" className="mb-0">
+          <Table responsive size="sm" className="mb-0">
               <thead>
                 <tr>
-                  <th style={{ width: 140 }}>Produit ID</th>
+                  <th style={{ width: 220 }}>Produit</th>
                   <th style={{ width: 180 }}>Quantité commandée</th>
                   <th style={{ width: 140 }}>Taille de lot</th>
                   <th style={{ width: 60 }}></th>
@@ -781,20 +1126,32 @@ const Commandes = () => {
                 {form.details.map((d, idx) => (
                   <tr key={idx}>
                     <td>
-                      <Form.Control
-                        type="number"
-                        value={d.produit_id}
-                        onChange={(e) =>
+                      <Select
+                        classNamePrefix="react-select"
+                        isSearchable
+                        isClearable
+                        isDisabled={isSaving || isProduitsLoading}
+                        placeholder="Rechercher un produit..."
+                        options={produitOptions}
+                        menuPortalTarget={selectMenuPortalTarget}
+                        styles={selectStyles}
+                        value={
+                          d.produit_id
+                            ? produitOptions.find(
+                                (opt) => opt.value === d.produit_id
+                              ) ?? null
+                            : null
+                        }
+                        onChange={(option) =>
                           setForm((s) => ({
                             ...s,
                             details: s.details.map((x, i) =>
                               i === idx
-                                ? { ...x, produit_id: e.target.value }
+                                ? { ...x, produit_id: option?.value ?? "" }
                                 : x
                             ),
                           }))
                         }
-                        disabled={isSaving}
                       />
                     </td>
                     <td>
@@ -843,7 +1200,7 @@ const Commandes = () => {
                 ))}
               </tbody>
             </Table>
-          )}
+
         </Modal.Body>
         <Modal.Footer>
           <Button variant="secondary" onClick={closeModal} disabled={isSaving}>
@@ -854,8 +1211,396 @@ const Commandes = () => {
           </Button>
         </Modal.Footer>
       </Modal>
+
+      <Modal show={isReceptionOpen} onHide={closeReception} centered size="xl">
+        <Modal.Header closeButton={!isReceptionSaving}>
+          <Modal.Title>Réception de commande</Modal.Title>
+        </Modal.Header>
+        <Modal.Body>
+          {receptionError && <Alert variant="danger">{receptionError}</Alert>}
+
+          {isReceptionLoading ? (
+            <div className="d-flex align-items-center gap-2">
+              <Spinner animation="border" size="sm" />
+              <span>Chargement...</span>
+            </div>
+          ) : receptionOrder ? (
+            <div className="d-flex flex-column gap-4">
+              <Card className="border-0 bg-light">
+                <Card.Body className="py-3">
+                  <Row className="g-2 align-items-center">
+                    <Col md={4}>
+                      <div className="text-muted">Commande</div>
+                      <div className="fw-semibold">{receptionOrder.numero}</div>
+                    </Col>
+                    <Col md={4}>
+                      <div className="text-muted">Fournisseur</div>
+                      <div className="fw-semibold">
+                        {receptionOrder.fournisseur?.nom_fournisseur ||
+                          receptionOrder.fournisseur_id}
+                      </div>
+                    </Col>
+                    <Col md={4}>
+                      <div className="text-muted">Statut</div>
+                      <Badge bg={getStatusVariant(receptionOrder.status)}>
+                        {getStatusLabel(receptionOrder.status)}
+                      </Badge>
+                    </Col>
+                  </Row>
+                </Card.Body>
+              </Card>
+
+              <Card className="border-0 bg-white shadow-sm">
+                <Card.Body>
+                  <div className="fw-semibold mb-3">Nouvelle réception</div>
+                  {receptionSaveError && (
+                    <Alert variant="danger">{receptionSaveError}</Alert>
+                  )}
+                  <Row className="g-3">
+                    <Col md={6}>
+                      <Form.Group controlId="reception_produit_id">
+                        <Form.Label>Produit</Form.Label>
+                        <Form.Select
+                          value={receptionForm.produit_id}
+                          onChange={(e) =>
+                            setReceptionForm((s) => ({
+                              ...s,
+                              produit_id: e.target.value,
+                            }))
+                          }
+                          disabled={isReceptionSaving || isProduitsLoading}
+                        >
+                          <option value="">-- Choisir produit --</option>
+                          {(receptionOrder.details ?? []).map((d) => {
+                            const remaining = getRemainingForProduit(d.produit_id);
+                            return (
+                              <option
+                                key={d.produit_id}
+                                value={String(d.produit_id)}
+                                disabled={remaining <= 0}
+                              >
+                                {getProduitLabel(d.produit_id)} — restant {remaining}
+                              </option>
+                            );
+                          })}
+                        </Form.Select>
+                      </Form.Group>
+                    </Col>
+                    <Col md={3}>
+                      <Form.Group controlId="reception_date">
+                        <Form.Label>Date réception</Form.Label>
+                        <Form.Control
+                          type="date"
+                          value={receptionForm.date_reception}
+                          onChange={(e) =>
+                            setReceptionForm((s) => ({
+                              ...s,
+                              date_reception: e.target.value,
+                            }))
+                          }
+                          disabled={isReceptionSaving}
+                          min={todayDate()}
+                        />
+                      </Form.Group>
+                    </Col>
+                    <Col md={3}>
+                      <Form.Group controlId="reception_quantite">
+                        <Form.Label>Quantité reçue</Form.Label>
+                        <Form.Control
+                          type="number"
+                          value={receptionForm.reception_quantite}
+                          onChange={(e) =>
+                            setReceptionForm((s) => ({
+                              ...s,
+                              reception_quantite: e.target.value,
+                            }))
+                          }
+                          disabled={isReceptionSaving}
+                          min={1}
+                          max={
+                            receptionForm.produit_id
+                              ? getRemainingForProduit(
+                                  Number(receptionForm.produit_id)
+                                )
+                              : undefined
+                          }
+                        />
+                      </Form.Group>
+                    </Col>
+                    <Col md={3}>
+                      <Form.Group controlId="reception_unite">
+                        <Form.Label>Unité</Form.Label>
+                        <Form.Control
+                          value={receptionForm.unite}
+                          onChange={(e) =>
+                            setReceptionForm((s) => ({
+                              ...s,
+                              unite: e.target.value,
+                            }))
+                          }
+                          disabled={isReceptionSaving}
+                          placeholder="Ex: KG"
+                        />
+                      </Form.Group>
+                    </Col>
+                    <Col md={3}>
+                      <Form.Group controlId="reception_montant">
+                        <Form.Label>Montant</Form.Label>
+                        <Form.Control
+                          value={receptionForm.montant}
+                          onChange={(e) =>
+                            setReceptionForm((s) => ({
+                              ...s,
+                              montant: e.target.value,
+                            }))
+                          }
+                          disabled={isReceptionSaving}
+                          placeholder="Ex: 12.50"
+                        />
+                      </Form.Group>
+                    </Col>
+                    <Col md={3}>
+                      <Form.Group controlId="reception_numero_livraison">
+                        <Form.Label>N° livraison</Form.Label>
+                        <Form.Control
+                          value={receptionForm.numero_livraison}
+                          onChange={(e) =>
+                            setReceptionForm((s) => ({
+                              ...s,
+                              numero_livraison: e.target.value,
+                            }))
+                          }
+                          disabled={isReceptionSaving}
+                          placeholder="Ex: LIV-2026-0001"
+                        />
+                      </Form.Group>
+                    </Col>
+                    <Col md={3}>
+                      <Form.Group controlId="reception_lot">
+                        <Form.Label>Lot</Form.Label>
+                        <Form.Control
+                          value={receptionForm.lot}
+                          onChange={(e) =>
+                            setReceptionForm((s) => ({
+                              ...s,
+                              lot: e.target.value,
+                            }))
+                          }
+                          disabled={isReceptionSaving}
+                          placeholder="Ex: LOT-001"
+                          required
+                        />
+                      </Form.Group>
+                    </Col>
+                    <Col md={3}>
+                      <Form.Group controlId="reception_date_expiration">
+                        <Form.Label>Date expiration</Form.Label>
+                        <Form.Control
+                          type="date"
+                          value={receptionForm.expiry_date}
+                          onChange={(e) =>
+                            setReceptionForm((s) => ({
+                              ...s,
+                              expiry_date: e.target.value,
+                            }))
+                          }
+                          disabled={isReceptionSaving}
+                          min={todayDate()}
+                          required
+                          isInvalid={Boolean(receptionFieldErrors.expiry_date)}
+                        />
+                        <Form.Control.Feedback type="invalid">
+                          {receptionFieldErrors.expiry_date}
+                        </Form.Control.Feedback>
+                      </Form.Group>
+                    </Col>
+                  </Row>
+                </Card.Body>
+              </Card>
+
+              <div>
+                <div className="fw-semibold mb-2">Produits commandés</div>
+                <Table responsive size="sm" className="mb-0">
+                  <thead>
+                    <tr>
+                      <th>Produit</th>
+                      <th>Quantité commandée</th>
+                      <th>Réceptionnée</th>
+                      <th>Restant</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(receptionOrder.details ?? []).length === 0 ? (
+                      <tr>
+                        <td colSpan={4} className="text-muted">
+                          Aucun détail de commande
+                        </td>
+                      </tr>
+                    ) : (
+                      (receptionOrder.details ?? []).map((d) => {
+                        const received = receivedByProduit.get(d.produit_id) ?? 0;
+                        const remaining = Math.max(
+                          0,
+                          d.quantite_commandee - received
+                        );
+                        return (
+                          <tr key={d.id}>
+                            <td>{getProduitLabel(d.produit_id)}</td>
+                            <td>{d.quantite_commandee}</td>
+                            <td>{received}</td>
+                            <td>
+                              <span className={remaining === 0 ? "text-success" : ""}>
+                                {remaining}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </Table>
+              </div>
+
+              <Card className="border-0 bg-light">
+                <Card.Body>
+                  <div className="fw-semibold mb-2">Réceptions</div>
+                  <Table responsive size="sm" className="mb-0">
+                    <thead>
+                      <tr>
+                        <th>Date</th>
+                        <th>Produit</th>
+                        <th>Quantité</th>
+                        <th>Unité</th>
+                        <th>Montant</th>
+                        <th>Livraison</th>
+                        <th>Lot</th>
+                        <th>Expiration</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {receptions.length === 0 ? (
+                        <tr>
+                          <td colSpan={8} className="text-muted">
+                            Aucune réception enregistrée
+                          </td>
+                        </tr>
+                      ) : (
+                        receptions.map((r) => (
+                          <tr key={r.id}>
+                            <td className="text-muted">
+                              {toDateOnly(r.date_reception)}
+                            </td>
+                            <td>{getProduitLabel(r.produit_id)}</td>
+                            <td>{r.reception_quantite}</td>
+                            <td className="text-muted">{r.unite ?? ""}</td>
+                            <td className="text-muted">{r.montant ?? ""}</td>
+                            <td className="text-muted">{r.numero_livraison ?? ""}</td>
+                            <td className="text-muted">{r.lot ?? ""}</td>
+                            <td className="text-muted">
+                              {toDateOnly(r.expiry_date)}
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </Table>
+                </Card.Body>
+              </Card>
+
+              
+            </div>
+          ) : (
+            <div className="text-muted">Aucune commande sélectionnée.</div>
+          )}
+        </Modal.Body>
+        <Modal.Footer>
+          <Button variant="secondary" onClick={closeReception} disabled={isReceptionSaving}>
+            Fermer
+          </Button>
+          <Button
+            onClick={handleReceptionSave}
+            disabled={isReceptionSaving || isReceptionLoading || allRemainingZero}
+          >
+            {isReceptionSaving ? "Enregistrement..." : "Ajouter réception"}
+          </Button>
+        </Modal.Footer>
+      </Modal>
+
+      <Modal show={isDetailsOpen} onHide={closeDetails} centered size="lg">
+        <Modal.Header closeButton>
+          <Modal.Title>Détails de commande</Modal.Title>
+        </Modal.Header>
+        <Modal.Body>
+          {detailsError && <Alert variant="danger">{detailsError}</Alert>}
+
+          {isDetailsLoading ? (
+            <div className="d-flex align-items-center gap-2">
+              <Spinner animation="border" size="sm" />
+              <span>Chargement...</span>
+            </div>
+          ) : (
+            <div className="d-flex flex-column gap-3">
+              {detailsOrder && (
+                <div className="d-flex flex-wrap gap-3">
+                  <div>
+                    <div className="text-muted">Commande</div>
+                    <div className="fw-semibold">{detailsOrder.numero}</div>
+                  </div>
+                  <div>
+                    <div className="text-muted">Fournisseur</div>
+                    <div className="fw-semibold">
+                      {detailsOrder.fournisseur?.nom_fournisseur ||
+                        detailsOrder.fournisseur_id}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-muted">Statut</div>
+                    <Badge bg={getStatusVariant(detailsOrder.status)}>
+                      {getStatusLabel(detailsOrder.status)}
+                    </Badge>
+                  </div>
+                </div>
+              )}
+
+              <Table responsive size="sm" className="mb-0">
+                <thead>
+                  <tr>
+                    <th>Produit</th>
+                    <th>Quantité commandée</th>
+                    <th>Taille de lot</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {detailsItems && detailsItems.length > 0 ? (
+                    detailsItems.map((d) => (
+                      <tr key={d.id}>
+                        <td>{getProduitLabel(d.produit_id)}</td>
+                        <td>{d.quantite_commandee}</td>
+                        <td>{d.lot_size}</td>
+                      </tr>
+                    ))
+                  ) : (
+                    <tr>
+                      <td colSpan={3} className="text-muted">
+                        Aucun détail disponible
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </Table>
+            </div>
+          )}
+        </Modal.Body>
+        <Modal.Footer>
+          <Button variant="secondary" onClick={closeDetails}>
+            Fermer
+          </Button>
+        </Modal.Footer>
+      </Modal>
     </Row>
   );
 };
 
 export default Commandes;
+
+

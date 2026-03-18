@@ -18,7 +18,7 @@ export interface PurchaseOrderDetailCreateRequest {
   purchase_order_id: number;
   produit_id: number;
   quantite_commandee: number;
-  lot_size: number;
+  lot_size?: number | null;
 }
 
 export type PurchaseOrderDetailUpdateRequest = PurchaseOrderDetailCreateRequest;
@@ -78,4 +78,3 @@ export const purchaseOrderDetailsService = {
   },
   // NOTE: backend has DELETE, but project rule is "no real delete".
 };
-

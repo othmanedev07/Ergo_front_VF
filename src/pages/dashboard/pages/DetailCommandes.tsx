@@ -17,6 +17,7 @@ import {
   purchaseOrderDetailsService,
   type PurchaseOrderDetail,
 } from "services/purchaseOrderDetails";
+import { produitsService, type Produit } from "services/produits";
 
 type FormState = {
   purchase_order_id: string;
@@ -48,6 +49,8 @@ const DetailCommandes = () => {
   const [meta, setMeta] = useState<Record<string, unknown> | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [produits, setProduits] = useState<Produit[]>([]);
+  const [isProduitsLoading, setIsProduitsLoading] = useState(false);
 
   const [page, setPage] = useState(1);
   const [filtersDraft, setFiltersDraft] = useState<FiltersState>(() => ({
@@ -65,6 +68,13 @@ const DetailCommandes = () => {
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
+  const getProduitLabel = (produitId?: number | string | null) => {
+    if (!produitId) return "—";
+    const id = Number(produitId);
+    const found = produits.find((p) => p.id === id);
+    return found ? `${found.nom_produit} (#${found.id})` : `#${id}`;
+  };
+
   useEffect(() => {
     const hasUrlFilters = Boolean(purchaseOrderIdFromUrl || produitIdFromUrl);
     if (!hasUrlFilters) return;
@@ -77,6 +87,28 @@ const DetailCommandes = () => {
     setFiltersApplied(next);
     setPage(1);
   }, [purchaseOrderIdFromUrl, produitIdFromUrl]);
+
+  useEffect(() => {
+    const loadProduits = async () => {
+      setIsProduitsLoading(true);
+      try {
+        const list = await produitsService.list();
+        setProduits(list);
+      } catch (err) {
+        if (axios.isAxiosError(err)) {
+          setError(err.message || "Erreur de chargement");
+        } else if (err instanceof Error) {
+          setError(err.message);
+        } else {
+          setError("Erreur de chargement");
+        }
+      } finally {
+        setIsProduitsLoading(false);
+      }
+    };
+
+    loadProduits();
+  }, []);
 
   const getAttributeLabelFr = (raw: string) => {
     const key = raw
@@ -275,7 +307,8 @@ const DetailCommandes = () => {
       const purchaseOrderId = Number(form.purchase_order_id);
       const produitId = Number(form.produit_id);
       const quantiteCommandee = Number(form.quantite_commandee);
-      const lotSize = Number(form.lot_size);
+      const lotSizeRaw = form.lot_size.trim();
+      const lotSize = lotSizeRaw ? Number(lotSizeRaw) : null;
 
       if (!Number.isFinite(purchaseOrderId) || purchaseOrderId <= 0) {
         setSaveError("Le champ bon de commande est obligatoire");
@@ -289,8 +322,8 @@ const DetailCommandes = () => {
         setSaveError("La quantité commandée est obligatoire");
         return;
       }
-      if (!Number.isFinite(lotSize) || lotSize <= 0) {
-        setSaveError("La taille de lot est obligatoire");
+      if (lotSizeRaw && (!Number.isFinite(lotSize) || lotSize <= 0)) {
+        setSaveError("La taille de lot est invalide");
         return;
       }
 
@@ -427,7 +460,7 @@ const DetailCommandes = () => {
                         <tr key={d.id}>
                           <td>{d.id}</td>
                           <td className="text-muted">{d.purchase_order_id}</td>
-                          <td className="text-muted">{d.produit_id}</td>
+                          <td>{getProduitLabel(d.produit_id)}</td>
                           <td>{d.quantite_commandee}</td>
                           <td>{d.lot_size}</td>
                           <td>
@@ -507,17 +540,22 @@ const DetailCommandes = () => {
               </Col>
               <Col md={6}>
                 <Form.Group className="mb-3" controlId="produit_id">
-                  <Form.Label>Produit ID</Form.Label>
-                  <Form.Control
-                    type="number"
-                    placeholder="Ex: 5"
+                  <Form.Label>Produit</Form.Label>
+                  <Form.Select
                     value={form.produit_id}
                     onChange={(e) =>
                       setForm((s) => ({ ...s, produit_id: e.target.value }))
                     }
-                    disabled={isSaving}
+                    disabled={isSaving || isProduitsLoading}
                     required
-                  />
+                  >
+                    <option value="">-- Choisir produit --</option>
+                    {produits.map((p) => (
+                      <option key={p.id} value={String(p.id)}>
+                        {p.nom_produit} (#{p.id})
+                      </option>
+                    ))}
+                  </Form.Select>
                 </Form.Group>
               </Col>
 

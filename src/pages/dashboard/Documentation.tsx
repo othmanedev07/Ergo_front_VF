@@ -10,10 +10,10 @@ const Documentation = () => {
           <div className="border-bottom pb-4 mb-4 d-md-flex justify-content-between align-items-center">
             <div className="mb-3 mb-md-0">
               <h1 className="mb-0 h2 fw-bold">
-                Dash UI React With Vite and TypeScript
+                Ergo Maroc React With Vite and TypeScript
               </h1>
               <p className="mb-0">
-                Welcome to the Dash UI React JS version of the original Dash UI
+                Welcome to the Ergo Maroc React JS version of the original Ergo Maroc
                 theme.
               </p>
             </div>
@@ -26,19 +26,19 @@ const Documentation = () => {
             <Card.Body>
               <h2 className="fw-bold">Getting Started</h2>
               <p className="lead">
-                A professional Dash UI React Kit built with Vite, ReactJS, and
+                A professional Ergo Dash React Kit built with Vite, ReactJS, and
                 TypeScript, offering a comprehensive set of ready-to-use
                 components to help you create stunning web applications. The
-                Dash UI Kit is designed with ReactJS and utilizes Vite as the
+                Ergo Dash Kit is designed with ReactJS and utilizes Vite as the
                 modern build tool for faster development and optimized
                 performance. This documentation will guide you through the
-                structure of the Dash UI Kit, provide an overview of
+                structure of the Ergo Dash Kit, provide an overview of
                 customization options, and explain how to compile the source
                 code if you need to extend or modify the theme
               </p>
 
               <p>
-                Dash UI Kit is built with the most popular front-end framework{" "}
+                Ergo Dash Kit is built with the most popular front-end framework{" "}
                 <Link
                   to="https://react-bootstrap.github.io/"
                   target="_blank"
@@ -51,7 +51,7 @@ const Documentation = () => {
               <p>
                 Here’s the updated version of that sentence for React, Vite, and
                 TypeScript: This documentation will help you understand how the
-                Dash UI React Kit is organized, the basics of customizing it,
+                Ergo Dash React Kit is organized, the basics of customizing it,
                 and how to compile it from the source code if you wish to extend
                 or modify the theme.
               </p>
@@ -80,7 +80,7 @@ const Documentation = () => {
                 </li>
                 <li>
                   {" "}
-                  <h4 className="mb-0 fw-bold">Install Dash UI ReactJS</h4>
+                  <h4 className="mb-0 fw-bold">Install Ergo Dash ReactJS</h4>
                   <p>
                     Open the <span>dash-ui-react-vitejs-typescript </span>
                     directory with your cmd or terminal. Open the project folder

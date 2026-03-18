@@ -61,10 +61,4 @@ export const DashboardMenu: DashboardMenuProps[] = [
     icon: "archive",
     link: "/pages/stocks",
   },
-  {
-    id: uuid(),
-    title: "Réception",
-    icon: "inbox",
-    link: "/pages/reception-commandes",
-  },
 ];

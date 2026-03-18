@@ -20,7 +20,6 @@ import ApiDemo from "./pages/dashboard/pages/ApiDemo";
 import Produits from "pages/dashboard/pages/Produits";
 import Fournisseurs from "pages/dashboard/pages/Fournisseurs";
 import Commandes from "pages/dashboard/pages/Commandes";
-import ReceptionCommandes from "pages/dashboard/pages/ReceptionCommandes";
 import DetailCommandes from "pages/dashboard/pages/DetailCommandes";
 import VentesMensuelles from "pages/dashboard/pages/VentesMensuelles";
 import Stocks from "pages/dashboard/pages/Stocks";
@@ -108,10 +107,6 @@ const App = () => {
             {
               path: "detail-commandes",
               Component: DetailCommandes,
-            },
-            {
-              path: "reception-commandes",
-              Component: ReceptionCommandes,
             },
             {
               path: "ventes-mensuelles",
