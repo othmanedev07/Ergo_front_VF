@@ -23,6 +23,7 @@ import Commandes from "pages/dashboard/pages/Commandes";
 import DetailCommandes from "pages/dashboard/pages/DetailCommandes";
 import VentesMensuelles from "pages/dashboard/pages/VentesMensuelles";
 import Stocks from "pages/dashboard/pages/Stocks";
+import Users from "pages/dashboard/pages/Users";
 
 // import bootstrap components
 import Accordion from "bootstrap-components/Accordions";
@@ -97,6 +98,10 @@ const App = () => {
               Component: Produits,
             },
             {
+              path: "couvertures",
+              Component: Dashboard,
+            },
+            {
               path: "fournisseurs",
               Component: Fournisseurs,
             },
@@ -115,6 +120,10 @@ const App = () => {
             {
               path: "stocks",
               Component: Stocks,
+            },
+            {
+              path: "utilisateurs",
+              Component: Users,
             },
           ],
         },

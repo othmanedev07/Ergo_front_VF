@@ -3,7 +3,7 @@ import { Fragment } from "react";
 import { Link } from "react-router-dom";
 import { useLocation } from "react-router-dom";
 import { useMediaQuery } from "react-responsive";
-import { ListGroup, Card, Image, Badge } from "react-bootstrap";
+import { ListGroup, Card, Badge } from "react-bootstrap";
 import { Accordion } from "react-bootstrap";
 import { CustomToggle } from "./CustomToggle";
 import { CustomToggleLevelTwo } from "./CustomToggleLevelTwo";
@@ -14,6 +14,7 @@ import SimpleBar from "simplebar-react";
 // import routes file
 import { DashboardMenu } from "routes/DashboardRoutes";
 import { DashboardMenuProps } from "types";
+import { AddUserButton } from "components/navbars/topbar/AddUserButton";
 
 interface SidebarProps {
   showMenu: boolean;
@@ -49,7 +50,12 @@ const Sidebar: React.FC<SidebarProps> = ({ showMenu, toggleMenu }) => {
       <SimpleBar style={{ maxHeight: "100vh" }}>
         <div className="nav-scroller">
           <Link to="/" className="navbar-brand">
-            <Image src="/images/brand/logo/logo.svg" alt="" />
+            <span
+              className="fw-bold text-white d-inline-block"
+              style={{ fontStyle: "italic", letterSpacing: "0.3px" }}
+            >
+              Ergo maroc
+            </span>
           </Link>
         </div>
         {/* Dashboard Menu */}
@@ -58,6 +64,10 @@ const Sidebar: React.FC<SidebarProps> = ({ showMenu, toggleMenu }) => {
           as="ul"
           className="navbar-nav flex-column"
         >
+          <AddUserButton
+            wrapperClassName="nav-item px-3 mb-2"
+            buttonClassName="w-100 d-flex align-items-center justify-content-center"
+          />
           {DashboardMenu.map(function (
             menu: DashboardMenuProps,
             index: number

@@ -13,6 +13,7 @@ import axios from "axios";
 import { PageHeading } from "widgets";
 import { produitsService, type Produit } from "services/produits";
 import { ventesService, type Mois, type Vente } from "services/ventes";
+import { getValidationErrorMessageFr } from "utils/validation";
 
 type MonthRow = {
   month: number; // 1..12
@@ -40,6 +41,9 @@ const MONTHS: { value: Mois; label: string }[] = [
 
 const getApiMessage = (err: unknown): string => {
   if (axios.isAxiosError(err)) {
+    const validationMessage = getValidationErrorMessageFr(err);
+    if (validationMessage) return validationMessage;
+
     const data = err.response?.data;
     const apiMessage =
       typeof data === "object" &&

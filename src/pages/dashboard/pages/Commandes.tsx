@@ -30,6 +30,7 @@ import {
   historiqueStockService,
   type HistoriqueStock,
 } from "services/historiqueStock";
+import { getValidationErrorMessageFr } from "utils/validation";
 
 type DetailForm = {
   produit_id: string;
@@ -199,6 +200,12 @@ const Commandes = () => {
       ...base,
       zIndex: 9999,
     }),
+    menuList: (base: Record<string, unknown>) => ({
+      ...base,
+      maxHeight: 260,
+      overflowY: "auto",
+      scrollbarWidth: "thin",
+    }),
   };
 
   const getStatusLabel = (status?: string | null) => {
@@ -220,6 +227,9 @@ const Commandes = () => {
 
   const getApiErrorMessage = (err: unknown, fallback: string) => {
     if (axios.isAxiosError(err)) {
+      const validationMessage = getValidationErrorMessageFr(err);
+      if (validationMessage) return validationMessage;
+
       const data = err.response?.data;
       const apiMessage =
         typeof data === "object" &&
@@ -1027,6 +1037,10 @@ const Commandes = () => {
                   placeholder="Rechercher un fournisseur..."
                   options={fournisseurOptions}
                   menuPortalTarget={selectMenuPortalTarget}
+                  menuPosition="fixed"
+                  menuPlacement="auto"
+                  menuShouldScrollIntoView={false}
+                  maxMenuHeight={260}
                   styles={selectStyles}
                   value={
                     form.fournisseur_id
@@ -1134,6 +1148,10 @@ const Commandes = () => {
                         placeholder="Rechercher un produit..."
                         options={produitOptions}
                         menuPortalTarget={selectMenuPortalTarget}
+                        menuPosition="fixed"
+                        menuPlacement="auto"
+                        menuShouldScrollIntoView={false}
+                        maxMenuHeight={260}
                         styles={selectStyles}
                         value={
                           d.produit_id

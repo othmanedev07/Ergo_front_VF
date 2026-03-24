@@ -16,6 +16,7 @@ import {
   purchaseOrderDelivriesService,
   type PurchaseOrderDelivry,
 } from "services/purchaseOrderDelivries";
+import { getValidationErrorMessageFr } from "utils/validation";
 
 type FormState = {
   purchase_order_id: string;
@@ -80,80 +81,11 @@ const ReceptionCommandes = () => {
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
-  const getAttributeLabelFr = (raw: string) => {
-    const key = raw
-      .toLowerCase()
-      .trim()
-      .replace(/_/g, " ")
-      .replace(/\s+/g, " ");
-    const keyNoSpaces = key.replace(/\s+/g, "");
-
-    const map: Record<string, string> = {
-      id: "identifiant",
-      "purchase order id": "bon de commande",
-      purchaseorderid: "bon de commande",
-      purchase_order_id: "bon de commande",
-      "produit id": "produit",
-      produit_id: "produit",
-      "date reception": "date de réception",
-      date_reception: "date de réception",
-      "reception quantite": "quantité réceptionnée",
-      reception_quantite: "quantité réceptionnée",
-      unite: "unité",
-      montant: "montant",
-      total: "total",
-      "numero livraison": "numéro de livraison",
-      numero_livraison: "numéro de livraison",
-      lot: "lot",
-    };
-
-    return map[key] ?? map[keyNoSpaces] ?? raw;
-  };
-
-  const translateValidationMessageToFr = (message: string) => {
-    const trimmed = message.trim();
-
-    if (/^The given data was invalid\.$/i.test(trimmed)) {
-      return "Les données envoyées ne sont pas valides.";
-    }
-
-    const selectedInvalid = trimmed.match(
-      /^The selected (.+?) is invalid\.$/i
-    );
-    if (selectedInvalid) {
-      const attr = getAttributeLabelFr(selectedInvalid[1]);
-      return `Le champ ${attr} sélectionné est invalide.`;
-    }
-
-    const required = trimmed.match(/^The (.+?) field is required\.$/i);
-    if (required) {
-      const attr = getAttributeLabelFr(required[1]);
-      return `Le champ ${attr} est obligatoire.`;
-    }
-
-    const integer = trimmed.match(/^The (.+?) must be an integer\.$/i);
-    if (integer) {
-      const attr = getAttributeLabelFr(integer[1]);
-      return `Le champ ${attr} doit être un entier.`;
-    }
-
-    const numeric = trimmed.match(/^The (.+?) must be a number\.$/i);
-    if (numeric) {
-      const attr = getAttributeLabelFr(numeric[1]);
-      return `Le champ ${attr} doit être un nombre.`;
-    }
-
-    const date = trimmed.match(/^The (.+?) is not a valid date\.$/i);
-    if (date) {
-      const attr = getAttributeLabelFr(date[1]);
-      return `Le champ ${attr} doit être une date valide.`;
-    }
-
-    return message;
-  };
-
   const getApiErrorMessage = (err: unknown, fallback: string) => {
     if (axios.isAxiosError(err)) {
+      const validationMessage = getValidationErrorMessageFr(err);
+      if (validationMessage) return validationMessage;
+
       const data = err.response?.data;
       const apiMessage =
         typeof data === "object" &&
@@ -162,37 +94,6 @@ const ReceptionCommandes = () => {
         typeof (data as { message?: unknown }).message === "string"
           ? (data as { message: string }).message
           : null;
-
-      if (err.response?.status === 422) {
-        const errors =
-          typeof data === "object" &&
-          data !== null &&
-          "errors" in data &&
-          typeof (data as { errors?: unknown }).errors === "object" &&
-          (data as { errors?: unknown }).errors !== null
-            ? (data as { errors: Record<string, unknown> }).errors
-            : null;
-
-        const first =
-          errors &&
-          Object.values(errors)
-            .flatMap((v) => (Array.isArray(v) ? v : []))
-            .find((v) => typeof v === "string");
-
-        if (first) {
-          return `Erreur de validation : ${translateValidationMessageToFr(
-            first
-          )}`;
-        }
-
-        if (apiMessage) {
-          return `Erreur de validation : ${translateValidationMessageToFr(
-            apiMessage
-          )}`;
-        }
-
-        return "Erreur de validation";
-      }
 
       if (apiMessage) return apiMessage;
 
@@ -683,3 +584,4 @@ const ReceptionCommandes = () => {
 };
 
 export default ReceptionCommandes;
+

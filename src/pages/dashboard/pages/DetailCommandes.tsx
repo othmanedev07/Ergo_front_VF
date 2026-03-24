@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Alert,
   Button,
@@ -17,7 +17,13 @@ import {
   purchaseOrderDetailsService,
   type PurchaseOrderDetail,
 } from "services/purchaseOrderDetails";
+import {
+  purchaseOrdersService,
+  type PurchaseOrder,
+} from "services/purchaseOrders";
 import { produitsService, type Produit } from "services/produits";
+import { getValidationErrorMessageFr } from "utils/validation";
+import Select from "react-select";
 
 type FormState = {
   purchase_order_id: string;
@@ -51,6 +57,8 @@ const DetailCommandes = () => {
   const [error, setError] = useState<string | null>(null);
   const [produits, setProduits] = useState<Produit[]>([]);
   const [isProduitsLoading, setIsProduitsLoading] = useState(false);
+  const [purchaseOrders, setPurchaseOrders] = useState<PurchaseOrder[]>([]);
+  const [isPurchaseOrdersLoading, setIsPurchaseOrdersLoading] = useState(false);
 
   const [page, setPage] = useState(1);
   const [filtersDraft, setFiltersDraft] = useState<FiltersState>(() => ({
@@ -68,11 +76,64 @@ const DetailCommandes = () => {
   const [isSaving, setIsSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
+  const produitOptions = useMemo(
+    () =>
+      produits.map((p) => ({
+        value: String(p.id),
+        label: `${p.nom_produit} (#${p.id})`,
+      })),
+    [produits]
+  );
+
+  const produitFilterOptions = useMemo(
+    () =>
+      produits.map((p) => ({
+        value: String(p.id),
+        label: p.nom_produit,
+      })),
+    [produits]
+  );
+
+  const commandeOptions = useMemo(
+    () =>
+      purchaseOrders.map((po) => ({
+        value: String(po.id),
+        label: po.numero,
+      })),
+    [purchaseOrders]
+  );
+
+  const selectMenuPortalTarget =
+    typeof document !== "undefined" ? document.body : undefined;
+  const selectStyles = {
+    menuPortal: (base: Record<string, unknown>) => ({
+      ...base,
+      zIndex: 9999,
+    }),
+    menu: (base: Record<string, unknown>) => ({
+      ...base,
+      zIndex: 9999,
+    }),
+    menuList: (base: Record<string, unknown>) => ({
+      ...base,
+      maxHeight: 260,
+      overflowY: "auto",
+      scrollbarWidth: "thin",
+    }),
+  };
+
   const getProduitLabel = (produitId?: number | string | null) => {
     if (!produitId) return "—";
     const id = Number(produitId);
     const found = produits.find((p) => p.id === id);
-    return found ? `${found.nom_produit} (#${found.id})` : `#${id}`;
+    return found ? found.nom_produit : `#${id}`;
+  };
+
+  const getCommandeNumero = (commandeId?: number | string | null) => {
+    if (!commandeId) return "—";
+    const id = Number(commandeId);
+    const found = purchaseOrders.find((po) => po.id === id);
+    return found?.numero || `#${id}`;
   };
 
   useEffect(() => {
@@ -110,70 +171,33 @@ const DetailCommandes = () => {
     loadProduits();
   }, []);
 
-  const getAttributeLabelFr = (raw: string) => {
-    const key = raw
-      .toLowerCase()
-      .trim()
-      .replace(/_/g, " ")
-      .replace(/\s+/g, " ");
-    const keyNoSpaces = key.replace(/\s+/g, "");
-
-    const map: Record<string, string> = {
-      id: "identifiant",
-      purchase_order_id: "bon de commande",
-      "purchase order id": "bon de commande",
-      purchaseorderid: "bon de commande",
-      produit_id: "produit",
-      "produit id": "produit",
-      quantite_commandee: "quantité commandée",
-      "quantite commandee": "quantité commandée",
-      quantitecommandee: "quantité commandée",
-      lot_size: "taille de lot",
-      "lot size": "taille de lot",
-      lotsize: "taille de lot",
+  useEffect(() => {
+    const loadOrders = async () => {
+      setIsPurchaseOrdersLoading(true);
+      try {
+        const list = await purchaseOrdersService.list();
+        setPurchaseOrders(list);
+      } catch (err) {
+        if (axios.isAxiosError(err)) {
+          setError(err.message || "Erreur de chargement");
+        } else if (err instanceof Error) {
+          setError(err.message);
+        } else {
+          setError("Erreur de chargement");
+        }
+      } finally {
+        setIsPurchaseOrdersLoading(false);
+      }
     };
 
-    return map[key] ?? map[keyNoSpaces] ?? raw;
-  };
-
-  const translateValidationMessageToFr = (message: string) => {
-    const trimmed = message.trim();
-
-    if (/^The given data was invalid\.$/i.test(trimmed)) {
-      return "Les données envoyées ne sont pas valides.";
-    }
-
-    const selectedInvalid = trimmed.match(
-      /^The selected (.+?) is invalid\.$/i
-    );
-    if (selectedInvalid) {
-      const attr = getAttributeLabelFr(selectedInvalid[1]);
-      return `Le champ ${attr} sélectionné est invalide.`;
-    }
-
-    const required = trimmed.match(/^The (.+?) field is required\.$/i);
-    if (required) {
-      const attr = getAttributeLabelFr(required[1]);
-      return `Le champ ${attr} est obligatoire.`;
-    }
-
-    const integer = trimmed.match(/^The (.+?) must be an integer\.$/i);
-    if (integer) {
-      const attr = getAttributeLabelFr(integer[1]);
-      return `Le champ ${attr} doit être un entier.`;
-    }
-
-    const numeric = trimmed.match(/^The (.+?) must be a number\.$/i);
-    if (numeric) {
-      const attr = getAttributeLabelFr(numeric[1]);
-      return `Le champ ${attr} doit être un nombre.`;
-    }
-
-    return message;
-  };
+    loadOrders();
+  }, []);
 
   const getApiErrorMessage = (err: unknown, fallback: string) => {
     if (axios.isAxiosError(err)) {
+      const validationMessage = getValidationErrorMessageFr(err);
+      if (validationMessage) return validationMessage;
+
       const data = err.response?.data;
       const apiMessage =
         typeof data === "object" &&
@@ -182,35 +206,6 @@ const DetailCommandes = () => {
         typeof (data as { message?: unknown }).message === "string"
           ? (data as { message: string }).message
           : null;
-
-      if (err.response?.status === 422) {
-        const errors =
-          typeof data === "object" &&
-          data !== null &&
-          "errors" in data &&
-          typeof (data as { errors?: unknown }).errors === "object" &&
-          (data as { errors?: unknown }).errors !== null
-            ? (data as { errors: Record<string, unknown> }).errors
-            : null;
-
-        const first =
-          errors &&
-          Object.values(errors)
-            .flatMap((v) => (Array.isArray(v) ? v : []))
-            .find((v) => typeof v === "string");
-
-        if (first) {
-          return `Erreur de validation : ${translateValidationMessageToFr(first)}`;
-        }
-
-        if (apiMessage) {
-          return `Erreur de validation : ${translateValidationMessageToFr(
-            apiMessage
-          )}`;
-        }
-
-        return "Erreur de validation";
-      }
 
       if (apiMessage) return apiMessage;
 
@@ -322,7 +317,10 @@ const DetailCommandes = () => {
         setSaveError("La quantité commandée est obligatoire");
         return;
       }
-      if (lotSizeRaw && (!Number.isFinite(lotSize) || lotSize <= 0)) {
+      if (
+        lotSizeRaw &&
+        (!Number.isFinite(lotSize ?? Number.NaN) || (lotSize ?? 0) <= 0)
+      ) {
         setSaveError("La taille de lot est invalide");
         return;
       }
@@ -355,7 +353,9 @@ const DetailCommandes = () => {
         <PageHeading
           heading={
             purchaseOrderIdFromUrl
-              ? `Détails de commande #${purchaseOrderIdFromUrl}`
+              ? `Détails de commande ${getCommandeNumero(
+                  Number(purchaseOrderIdFromUrl)
+                )}`
               : "Détails de commande"
           }
         />
@@ -366,32 +366,67 @@ const DetailCommandes = () => {
               <Row className="g-3 align-items-end">
                 <Col md={4}>
                   <Form.Group controlId="filter_purchase_order_id">
-                    <Form.Label>Commande ID</Form.Label>
-                    <Form.Control
-                      type="number"
-                      placeholder="Ex: 12"
-                      value={filtersDraft.purchase_order_id}
-                      onChange={(e) =>
+                    <Form.Label>Numero commande</Form.Label>
+                    <Select
+                      classNamePrefix="react-select"
+                      isSearchable
+                      isClearable
+                      isDisabled={
+                        Boolean(purchaseOrderIdFromUrl) ||
+                        isPurchaseOrdersLoading
+                      }
+                      placeholder="Rechercher une commande..."
+                      options={commandeOptions}
+                      menuPortalTarget={selectMenuPortalTarget}
+                      menuPosition="fixed"
+                      menuPlacement="auto"
+                      menuShouldScrollIntoView={false}
+                      maxMenuHeight={260}
+                      styles={selectStyles}
+                      value={
+                        filtersDraft.purchase_order_id
+                          ? commandeOptions.find(
+                              (opt) =>
+                                opt.value === filtersDraft.purchase_order_id
+                            ) ?? null
+                          : null
+                      }
+                      onChange={(option) =>
                         setFiltersDraft((s) => ({
                           ...s,
-                          purchase_order_id: e.target.value,
+                          purchase_order_id: option?.value ?? "",
                         }))
                       }
-                      disabled={Boolean(purchaseOrderIdFromUrl)}
                     />
                   </Form.Group>
                 </Col>
                 <Col md={4}>
                   <Form.Group controlId="filter_produit_id">
-                    <Form.Label>Produit ID</Form.Label>
-                    <Form.Control
-                      type="number"
-                      placeholder="Ex: 5"
-                      value={filtersDraft.produit_id}
-                      onChange={(e) =>
+                    <Form.Label>Produit</Form.Label>
+                    <Select
+                      classNamePrefix="react-select"
+                      isSearchable
+                      isClearable
+                      isDisabled={isProduitsLoading}
+                      placeholder="Rechercher un produit..."
+                      options={produitFilterOptions}
+                      menuPortalTarget={selectMenuPortalTarget}
+                      menuPosition="fixed"
+                      menuPlacement="auto"
+                      menuShouldScrollIntoView={false}
+                      maxMenuHeight={260}
+                      styles={selectStyles}
+                      value={
+                        filtersDraft.produit_id
+                          ? produitFilterOptions.find(
+                              (opt) => opt.value === filtersDraft.produit_id
+                            ) ?? null
+                          : null
+                      }
+                      onChange={(option) =>
                         setFiltersDraft((s) => ({
                           ...s,
-                          produit_id: e.target.value,
+                          produit_id: option?.value ?? "",
                         }))
                       }
                     />
@@ -459,7 +494,10 @@ const DetailCommandes = () => {
                       items.map((d) => (
                         <tr key={d.id}>
                           <td>{d.id}</td>
-                          <td className="text-muted">{d.purchase_order_id}</td>
+                          <td className="text-muted">
+                            {d.purchase_order?.numero ||
+                              getCommandeNumero(d.purchase_order_id)}
+                          </td>
                           <td>{getProduitLabel(d.produit_id)}</td>
                           <td>{d.quantite_commandee}</td>
                           <td>{d.lot_size}</td>
@@ -541,21 +579,33 @@ const DetailCommandes = () => {
               <Col md={6}>
                 <Form.Group className="mb-3" controlId="produit_id">
                   <Form.Label>Produit</Form.Label>
-                  <Form.Select
-                    value={form.produit_id}
-                    onChange={(e) =>
-                      setForm((s) => ({ ...s, produit_id: e.target.value }))
+                  <Select
+                    classNamePrefix="react-select"
+                    isSearchable
+                    isClearable
+                    isDisabled={isSaving || isProduitsLoading}
+                    placeholder="Rechercher un produit..."
+                    options={produitOptions}
+                    menuPortalTarget={selectMenuPortalTarget}
+                    menuPosition="fixed"
+                    menuPlacement="auto"
+                    menuShouldScrollIntoView={false}
+                    maxMenuHeight={260}
+                    styles={selectStyles}
+                    value={
+                      form.produit_id
+                        ? produitOptions.find(
+                            (opt) => opt.value === form.produit_id
+                          ) ?? null
+                        : null
                     }
-                    disabled={isSaving || isProduitsLoading}
-                    required
-                  >
-                    <option value="">-- Choisir produit --</option>
-                    {produits.map((p) => (
-                      <option key={p.id} value={String(p.id)}>
-                        {p.nom_produit} (#{p.id})
-                      </option>
-                    ))}
-                  </Form.Select>
+                    onChange={(option) =>
+                      setForm((s) => ({
+                        ...s,
+                        produit_id: option?.value ?? "",
+                      }))
+                    }
+                  />
                 </Form.Group>
               </Col>
 
@@ -609,3 +659,4 @@ const DetailCommandes = () => {
 };
 
 export default DetailCommandes;
+

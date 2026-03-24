@@ -33,6 +33,12 @@ export const DashboardMenu: DashboardMenuProps[] = [
   },
   {
     id: uuid(),
+    title: "Couvertures",
+    icon: "pie-chart",
+    link: "/pages/couvertures",
+  },
+  {
+    id: uuid(),
     title: "Produits",
     icon: "layers",
     link: "/pages/produits",
@@ -42,6 +48,12 @@ export const DashboardMenu: DashboardMenuProps[] = [
     title: "Fournisseurs",
     icon: "users",
     link: "/pages/fournisseurs",
+  },
+  {
+    id: uuid(),
+    title: "Utilisateurs",
+    icon: "user",
+    link: "/pages/utilisateurs",
   },
   {
     id: uuid(),

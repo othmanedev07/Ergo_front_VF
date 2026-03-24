@@ -17,6 +17,7 @@ import {
   type Produit,
   type ProduitActive,
 } from "services/produits";
+import { getValidationErrorMessageFr } from "utils/validation";
 
 type FormState = {
   nom_produit: string;
@@ -148,6 +149,16 @@ const Produits = () => {
       await refresh();
     } catch (err) {
       if (axios.isAxiosError(err)) {
+        const validationMessage = getValidationErrorMessageFr(err);
+        if (validationMessage) {
+          if (/taille de lot/i.test(validationMessage)) {
+            setSaveError("Erreur de validation");
+            return;
+          }
+          setSaveError(validationMessage);
+          return;
+        }
+
         const data = err.response?.data;
         const apiMessage =
           typeof data === "object" &&

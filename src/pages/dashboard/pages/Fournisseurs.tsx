@@ -17,6 +17,7 @@ import {
   type Fournisseur,
   type FournisseurCreateRequest,
 } from "services/fournisseurs";
+import { getValidationErrorMessageFr } from "utils/validation";
 
 type FormState = {
   nom_fournisseur: string;
@@ -60,6 +61,12 @@ const Fournisseurs = () => {
       setItems(list);
     } catch (err) {
       if (axios.isAxiosError(err)) {
+        const validationMessage = getValidationErrorMessageFr(err);
+        if (validationMessage) {
+          setSaveError(validationMessage);
+          return;
+        }
+
         const data = err.response?.data;
         const apiMessage =
           typeof data === "object" &&

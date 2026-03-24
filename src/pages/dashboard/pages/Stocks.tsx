@@ -20,6 +20,7 @@ import {
   type HistoriqueStock,
   type HistoriqueStockType,
 } from "services/historiqueStock";
+import { getValidationErrorMessageFr } from "utils/validation";
 
 const MONTHS: { value: Mois; label: string }[] = [
   { value: "janvier", label: "Janvier" },
@@ -47,6 +48,9 @@ type FormState = {
 
 const getApiMessage = (err: unknown): string => {
   if (axios.isAxiosError(err)) {
+    const validationMessage = getValidationErrorMessageFr(err);
+    if (validationMessage) return validationMessage;
+
     const data = err.response?.data;
     const apiMessage =
       typeof data === "object" &&
@@ -102,7 +106,10 @@ const Stocks = () => {
     try {
       const list = await produitsService.list();
       setProduits(list);
-      setProduitId((prev) => (prev === null && list.length > 0 ? list[0].id : prev));
+      setProduitId((prev) => {
+        if (prev === null) return list.length > 0 ? list[0].id : null;
+        return list.some((p) => p.id === prev) ? prev : null;
+      });
     } catch (err) {
       setError(getApiMessage(err));
     } finally {
@@ -112,6 +119,18 @@ const Stocks = () => {
 
   const refresh = useCallback(async () => {
     setError(null);
+    if (produits.length === 0) {
+      setItems([]);
+      setHistory([]);
+      setIsLoading(false);
+      return;
+    }
+    if (produitId === null) {
+      setProduitId(produits[0].id);
+      setIsLoading(false);
+      return;
+    }
+
     setIsLoading(true);
     try {
       const list = await stocksService.list({
@@ -136,12 +155,41 @@ const Stocks = () => {
         )
       );
 
-      const historyList = await historiqueStockService.list({
-        produit_id: produitId ?? undefined,
-        annee: year,
-        mois: mois || undefined,
+      const historyParams: {
+        produit_id?: number;
+        annee?: number;
+        mois?: Mois;
+        type?: HistoriqueStockType;
+      } = {
         type: historyType || undefined,
-      });
+      };
+
+      if (produitId !== null) {
+        historyParams.produit_id = produitId;
+        historyParams.annee = year;
+        if (mois) historyParams.mois = mois;
+      }
+
+      let historyList = await historiqueStockService.list(historyParams);
+
+      if (produitId === null && historyList.length === 0 && produits.length > 0) {
+        const perProduct = await Promise.all(
+          produits.map((p) =>
+            historiqueStockService.list({
+              produit_id: p.id,
+              annee: year,
+              mois: mois || undefined,
+              type: historyType || undefined,
+            })
+          )
+        );
+        const merged = new Map<number, HistoriqueStock>();
+        perProduct.flat().forEach((h) => {
+          if (!merged.has(h.id)) merged.set(h.id, h);
+        });
+        historyList = Array.from(merged.values());
+      }
+
       setHistory(
         [...historyList].sort((a, b) => {
           const at = a.created_at ? new Date(a.created_at).getTime() : 0;
@@ -155,7 +203,7 @@ const Stocks = () => {
     } finally {
       setIsLoading(false);
     }
-  }, [produitId, year, mois, lot, historyType]);
+  }, [produitId, year, mois, lot, historyType, produits]);
 
   useEffect(() => {
     refreshProduits();
@@ -174,14 +222,9 @@ const Stocks = () => {
     window.addEventListener("storage", onStorage);
     window.addEventListener("stocks:lastChange", onCustom as EventListener);
 
-    const interval = window.setInterval(() => {
-      refresh();
-    }, 15000);
-
     return () => {
       window.removeEventListener("storage", onStorage);
       window.removeEventListener("stocks:lastChange", onCustom as EventListener);
-      window.clearInterval(interval);
     };
   }, [refresh]);
 
@@ -203,6 +246,11 @@ const Stocks = () => {
     }
     const p = produits.find((x) => x.id === h.produit_id);
     return p?.nom_produit || `#${h.produit_id}`;
+  };
+
+  const getMoisLabel = (moisValue?: Mois | null): string => {
+    if (!moisValue) return "—";
+    return MONTHS.find((m) => m.value === moisValue)?.label || moisValue;
   };
 
   const openCreate = () => {
@@ -242,7 +290,8 @@ const Stocks = () => {
     setIsSaving(true);
     setSaveError(null);
     try {
-      const produit_id = form.produit_id;
+      const produit_id =
+        form.produit_id !== null ? form.produit_id : produitId ?? null;
       const anneeRaw = form.annee.trim();
       const annee = anneeRaw ? Number(anneeRaw) : null;
       const moisValue = form.mois;
@@ -252,7 +301,7 @@ const Stocks = () => {
         ? Number(form.quantite_initiale)
         : null;
 
-      if (!produit_id) {
+      if (!produit_id || !Number.isFinite(produit_id)) {
         setSaveError("Produit est requis");
         return;
       }
@@ -274,7 +323,7 @@ const Stocks = () => {
       }
 
       const payload = {
-        produit_id,
+        produit_id: Number(produit_id),
         ...(annee !== null ? { annee } : {}),
         mois: moisValue,
         unite,
@@ -329,6 +378,7 @@ const Stocks = () => {
                     }
                     disabled={isLoading}
                   >
+                    <option value="">Tous les produits</option>
                     {produits.length === 0 ? (
                       <option value="">Aucun produit</option>
                     ) : (
@@ -410,27 +460,14 @@ const Stocks = () => {
             <div className="d-flex justify-content-between align-items-center mb-3">
               <div className="text-muted">{items.length} ligne(s)</div>
               <div className="d-flex gap-2">
-                <Button
-                  variant="outline-secondary"
-                  onClick={refresh}
-                  disabled={isLoading}
-                >
-                  {isLoading ? (
-                    <>
-                      <Spinner size="sm" className="me-2" /> Chargement...
-                    </>
-                  ) : (
-                    "Rafraîchir"
-                  )}
-                </Button>
-                <Button onClick={openCreate} disabled={isLoading}>
+<Button onClick={openCreate} disabled={isLoading}>
                   Ajouter stock
                 </Button>
               </div>
             </div>
 
             <Row className="g-4">
-              <Col xs={12} lg={6}>
+              <Col xs={12}>
                 <div className="table-responsive">
                   <Table hover className="text-nowrap mb-0">
                     <thead className="table-light">
@@ -491,13 +528,14 @@ const Stocks = () => {
                 </div>
               </Col>
 
-              <Col xs={12} lg={6}>
+              <Col xs={12}>
                 <div className="table-responsive">
                   <Table hover className="text-nowrap mb-0">
                     <thead className="table-light">
                       <tr>
                         <th>Date</th>
                         <th>Produit</th>
+                        <th>Mois</th>
                         <th>Type</th>
                         <th>Qté</th>
                         <th>Avant</th>
@@ -507,7 +545,7 @@ const Stocks = () => {
                     <tbody>
                       {history.length === 0 ? (
                         <tr>
-                          <td colSpan={6} className="text-muted">
+                          <td colSpan={7} className="text-muted">
                             Aucun historique
                           </td>
                         </tr>
@@ -520,6 +558,7 @@ const Stocks = () => {
                                 {h.created_at || ""}
                               </td>
                               <td>{getProduitNomFromHistory(h)}</td>
+                              <td>{getMoisLabel(h.mois)}</td>
                               <td>{isSortie ? "Sortie" : "Entrée"}</td>
                               <td className={isSortie ? "text-danger" : "text-success"}>
                                 {isSortie ? "-" : "+"}
