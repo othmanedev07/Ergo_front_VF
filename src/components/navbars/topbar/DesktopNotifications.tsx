@@ -74,7 +74,7 @@ export const DesktopNotifications: React.FC<DesktopNotificationProps> = ({
             <NotificationList notificationItems={data} />
             <div className="border-top px-3 pt-3 pb-3">
               <Link
-                to="/dashboard/notification-history"
+                to="/pages/notifications"
                 className="text-link fw-semi-bold"
               >
                 See all Notifications

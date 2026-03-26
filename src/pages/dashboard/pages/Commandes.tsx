@@ -12,7 +12,7 @@ import {
   Table,
 } from "react-bootstrap";
 import axios from "axios";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { PageHeading } from "widgets";
 import Select from "react-select";
 import {
@@ -111,6 +111,11 @@ function todayDate() {
   return new Date().toISOString().slice(0, 10);
 }
 
+const notifyPurchaseOrdersChange = () => {
+  localStorage.setItem("purchase-orders:lastChange", String(Date.now()));
+  window.dispatchEvent(new Event("purchase-orders:updated"));
+};
+
 const parseProduitIdFromInput = (value: string) => {
   const trimmed = value.trim();
   if (!trimmed) return "";
@@ -121,6 +126,7 @@ const parseProduitIdFromInput = (value: string) => {
 
 const Commandes = () => {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const [items, setItems] = useState<PurchaseOrder[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -165,6 +171,8 @@ const Commandes = () => {
   const [detailsItems, setDetailsItems] = useState<PurchaseOrder["details"]>([]);
   const [isDetailsLoading, setIsDetailsLoading] = useState(false);
   const [detailsError, setDetailsError] = useState<string | null>(null);
+
+  const requestedProduitNom = searchParams.get("produit_nom")?.trim() || "";
 
   const produitOptions = useMemo(
     () =>
@@ -383,6 +391,29 @@ const Commandes = () => {
     refreshRefs();
   }, []);
 
+  useEffect(() => {
+    if (!requestedProduitNom || produits.length === 0) return;
+    const match = produits.find(
+      (p) => p.nom_produit.toLowerCase() === requestedProduitNom.toLowerCase()
+    );
+    if (!match) return;
+    setEditing(null);
+    setForm({
+      ...defaultForm,
+      date_commande: todayDate(),
+      details: [
+        {
+          produit_id: String(match.id),
+          quantite_commandee: "",
+          lot_size: "",
+        },
+      ],
+    });
+    setSaveError(null);
+    setIsModalOpen(true);
+    navigate("/pages/commandes", { replace: true });
+  }, [requestedProduitNom, produits, navigate]);
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return items.filter((po) => {
@@ -404,6 +435,8 @@ const Commandes = () => {
   }, [filtered, currentPage]);
 
   const openCreate = () => {
+    localStorage.setItem("app:coverage_recommended_current", JSON.stringify([]));
+    window.dispatchEvent(new Event("coverage:recommended"));
     setEditing(null);
     setForm({ ...defaultForm, date_commande: todayDate() });
     setSaveError(null);
@@ -531,6 +564,7 @@ const Commandes = () => {
 
       setIsModalOpen(false);
       await refresh();
+      notifyPurchaseOrdersChange();
     } catch (err) {
       setSaveError(getApiErrorMessage(err, "Erreur lors de l'enregistrement"));
     } finally {

@@ -24,6 +24,7 @@ import DetailCommandes from "pages/dashboard/pages/DetailCommandes";
 import VentesMensuelles from "pages/dashboard/pages/VentesMensuelles";
 import Stocks from "pages/dashboard/pages/Stocks";
 import Users from "pages/dashboard/pages/Users";
+import NotificationsHistory from "pages/dashboard/pages/NotificationsHistory";
 import Couvertures from "pages/dashboard/pages/Couvertures";
 
 // import bootstrap components
@@ -99,10 +100,6 @@ const App = () => {
               Component: Produits,
             },
             {
-              path: "couvertures",
-              Component: Couvertures,
-            },
-            {
               path: "fournisseurs",
               Component: Fournisseurs,
             },
@@ -123,8 +120,16 @@ const App = () => {
               Component: Stocks,
             },
             {
+              path: "couvertures",
+              Component: Couvertures,
+            },
+            {
               path: "utilisateurs",
               Component: Users,
+            },
+            {
+              path: "notifications",
+              Component: NotificationsHistory,
             },
           ],
         },

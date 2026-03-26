@@ -84,7 +84,6 @@ const Stocks = () => {
   const [produitId, setProduitId] = useState<number | null>(null);
   const [year, setYear] = useState<number>(currentYear);
   const [mois, setMois] = useState<Mois | "">("");
-  const [lot, setLot] = useState("");
   const [historyType, setHistoryType] = useState<HistoriqueStockType | "">("");
 
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -137,10 +136,28 @@ const Stocks = () => {
         produit_id: produitId ?? undefined,
         annee: year,
         mois: mois || undefined,
-        lot: lot.trim() ? lot.trim() : undefined,
       });
-      const hasAnnee = list.some((s) => typeof s.annee === "number");
-      const filtered = list.filter((s) => {
+      let mergedList = list;
+
+      if (!mois && list.length === 0) {
+        const perMonth = await Promise.all(
+          MONTHS.map((m) =>
+            stocksService.list({
+              produit_id: produitId ?? undefined,
+              annee: year,
+              mois: m.value,
+            })
+          )
+        );
+        const merged = new Map<number, Stock>();
+        perMonth.flat().forEach((s) => {
+          if (!merged.has(s.id)) merged.set(s.id, s);
+        });
+        mergedList = Array.from(merged.values());
+      }
+
+      const hasAnnee = mergedList.some((s) => typeof s.annee === "number");
+      const filtered = mergedList.filter((s) => {
         // If backend didn't filter by `annee` (fallback), ensure UI does.
         if (hasAnnee && typeof s.annee === "number" && s.annee !== year) return false;
         if (mois && s.mois !== mois) return false;
@@ -203,7 +220,7 @@ const Stocks = () => {
     } finally {
       setIsLoading(false);
     }
-  }, [produitId, year, mois, lot, historyType, produits]);
+  }, [produitId, year, mois, historyType, produits]);
 
   useEffect(() => {
     refreshProduits();
@@ -236,6 +253,21 @@ const Stocks = () => {
     }
     const p = produits.find((x) => x.id === s.produit_id);
     return p?.nom_produit || `#${s.produit_id}`;
+  };
+
+  const getLotValue = (s: Stock): string => {
+    const extra = s as Stock & {
+      lot_number?: unknown;
+      lot_num?: unknown;
+      lot_size?: unknown;
+    };
+    const raw =
+      s.lot ??
+      extra.lot_number ??
+      extra.lot_num ??
+      extra.lot_size ??
+      "";
+    return raw === null || raw === undefined ? "" : String(raw);
   };
 
   const getProduitNomFromHistory = (h: HistoriqueStock): string => {
@@ -275,7 +307,7 @@ const Stocks = () => {
       annee: String(s.annee),
       mois: s.mois,
       unite: s.unite,
-      lot: s.lot || "",
+      lot: getLotValue(s),
       quantite_initiale: "",
     });
     setIsModalOpen(true);
@@ -378,7 +410,6 @@ const Stocks = () => {
                     }
                     disabled={isLoading}
                   >
-                    <option value="">Tous les produits</option>
                     {produits.length === 0 ? (
                       <option value="">Aucun produit</option>
                     ) : (
@@ -428,18 +459,6 @@ const Stocks = () => {
               </Col>
 
               <Col xs={12} md={3}>
-                <Form.Group controlId="lot">
-                  <Form.Label>Lot</Form.Label>
-                  <Form.Control
-                    value={lot}
-                    onChange={(e) => setLot(e.target.value)}
-                    placeholder="ex: LOT-001"
-                    disabled={isLoading}
-                  />
-                </Form.Group>
-              </Col>
-
-              <Col xs={12} md={3}>
                 <Form.Group controlId="history_type">
                   <Form.Label>Historique</Form.Label>
                   <Form.Select
@@ -455,6 +474,7 @@ const Stocks = () => {
                   </Form.Select>
                 </Form.Group>
               </Col>
+
             </Row>
 
             <div className="d-flex justify-content-between align-items-center mb-3">
@@ -499,7 +519,7 @@ const Stocks = () => {
                               {MONTHS.find((m) => m.value === s.mois)?.label ||
                                 s.mois}
                             </td>
-                            <td className="text-muted">{s.lot || ""}</td>
+                            <td className="text-muted">{getLotValue(s)}</td>
                             <td>{s.quantite}</td>
                             <td>{s.unite}</td>
                             <td>
@@ -529,6 +549,7 @@ const Stocks = () => {
               </Col>
 
               <Col xs={12}>
+                <div className="fw-semibold mb-3">Historique</div>
                 <div className="table-responsive">
                   <Table hover className="text-nowrap mb-0">
                     <thead className="table-light">

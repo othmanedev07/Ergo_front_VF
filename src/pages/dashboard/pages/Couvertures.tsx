@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Alert, Card, Col, Row, Spinner, Table } from "react-bootstrap";
 import axios from "axios";
 import { PageHeading } from "widgets";
+import api from "services/api";
 
 type CouvertureRow = {
   nom_produit?: string;
@@ -34,10 +35,7 @@ const Couvertures = () => {
       setIsLoading(true);
       setError(null);
       try {
-        const token = localStorage.getItem("auth_token");
-        const res = await axios.get("http://127.0.0.1:8000/api/couvertures", {
-          headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-        });
+        const res = await api.get("/api/couvertures");
         const data = res?.data?.data;
         setRows(Array.isArray(data) ? data : []);
       } catch (err) {
